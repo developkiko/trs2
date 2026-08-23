@@ -1,0 +1,219 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { CanvasRenderer } from '@trs/renderer';
+import { getBuildingOwner, mainTileToMiniIdx, UNIT_LABELS } from '@trs/shared';
+import { ABILITY } from '@trs/engine';
+import type { EngineUnit } from '@trs/engine';
+import { tr, useGameStore } from '@/lib/gameStore';
+
+interface Props {
+  rendererRef: RefObject<CanvasRenderer | null>;
+}
+
+export default function ActionPanel({ rendererRef }: Props) {
+  const lang = useGameStore((state) => state.lang);
+  const engine = useGameStore((state) => state.engine);
+  const map = useGameStore((state) => state.map);
+  const version = useGameStore((state) => state.version);
+  const selectedUnitId = useGameStore((state) => state.selectedUnitId);
+  const attackMode = useGameStore((state) => state.attackMode);
+  const selectUnit = useGameStore((state) => state.selectUnit);
+  const enterAttackMode = useGameStore((state) => state.enterAttackMode);
+  const attackCurrentTarget = useGameStore((state) => state.attackCurrentTarget);
+  const capture = useGameStore((state) => state.capture);
+  const repairRuin = useGameStore((state) => state.repairRuin);
+  const healAlly = useGameStore((state) => state.healAlly);
+  const raiseSkeleton = useGameStore((state) => state.raiseSkeleton);
+  const waitUnit = useGameStore((state) => state.waitUnit);
+  const endTurn = useGameStore((state) => state.endTurn);
+
+  const miniRef = useRef<HTMLCanvasElement>(null);
+  const [panelHidden, setPanelHidden] = useState(false);
+
+  const selected = useMemo<EngineUnit | null>(() => {
+    if (!engine || selectedUnitId === null) return null;
+    return engine.getUnit(selectedUnitId);
+  }, [engine, selectedUnitId, version]);
+
+  const cursorTile = rendererRef.current?.cursor ?? { x: 0, y: 0 };
+
+  // minimap render
+  useEffect(() => {
+    const canvas = miniRef.current;
+    const assets = useGameStore.getState().assets;
+    if (!canvas || !map || !assets || !engine) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const scale = Math.max(1, Math.min(Math.floor(160 / map.width), Math.floor(110 / map.height), 4));
+    canvas.width = map.width * scale;
+    canvas.height = map.height * scale;
+    ctx.imageSmoothingEnabled = false;
+    for (let y = 0; y < map.height; y += 1) {
+      for (let x = 0; x < map.width; x += 1) {
+        const tile = map.tiles[y * map.width + x];
+        const mini = assets.smallTiles.get(mainTileToMiniIdx(tile));
+        if (mini) {
+          ctx.drawImage(mini, x * scale, y * scale, scale, scale);
+        } else {
+          const terrainType = engine.getTileType(tile);
+          ctx.fillStyle = ['#12345d', '#12345d', '#1d3a24', '#2a2a30', '#3a3a42', '#0d2c52', '#4a3a26', '#3a3222', '#3a3222', '#333'][terrainType] ?? '#222';
+          ctx.fillRect(x * scale, y * scale, scale, scale);
+        }
+      }
+    }
+    for (const unit of engine.units) {
+      ctx.fillStyle = ['#3c93e5', '#d82967', '#3fb24b', '#202020', '#ffd93a', '#ad64ff'][unit.faction] ?? '#fff';
+      ctx.fillRect(unit.x * scale, unit.y * scale, scale, scale);
+    }
+    // viewport rect
+    const renderer = rendererRef.current;
+    if (renderer) {
+      const viewW = renderer.canvas.clientWidth / renderer.camera.zoom / 24;
+      const viewH = renderer.canvas.clientHeight / renderer.camera.zoom / 24;
+      const x0 = -renderer.camera.x / 24;
+      const y0 = -renderer.camera.y / 24;
+      ctx.strokeStyle = 'rgba(255, 240, 200, 0.85)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x0 * scale, y0 * scale, viewW * scale, viewH * scale);
+    }
+  }, [map, engine, version, rendererRef, panelHidden]);
+
+  if (!engine || !map) return null;
+
+  const faction = engine.currentFaction;
+  const gold = engine.gold[faction];
+  const income = engine.getIncome(faction);
+  const units = engine.countUnits(faction);
+  const maxUnits = useGameStore.getState().setup?.maxUnits ?? 50;
+
+  const tileIndex = cursorTile.y * map.width + cursorTile.x;
+  const tile = map.tiles[tileIndex] ?? 0;
+  const tileType = engine.getTileType(tile);
+  const tileOwner = getBuildingOwner(tile);
+  const tileUnderUnit = engine.unitAt(cursorTile.x, cursorTile.y);
+
+  const isOwnCastle = tileType === 9 && tileOwner === faction + 1;
+
+  const actions: Array<{ key: string; label: string; danger?: boolean; onClick: () => void; disabled?: boolean }> = [];
+
+  if (attackMode) {
+    actions.push({ key: 'confirm', label: '⚔ ' + tr(lang, 'attack'), onClick: attackCurrentTarget, danger: true });
+    actions.push({ key: 'cancelAtk', label: tr(lang, 'cancel'), onClick: () => useGameStore.setState({ attackMode: false }) });
+  } else if (selected && !selected.finished) {
+    const hasTargets = engine.getAttackTargets(selected.id).length > 0;
+    const canSiege = engine.getSiegeTargets(selected.id).length > 0;
+    if (hasTargets || canSiege) {
+      actions.push({ key: 'attack', label: '⚔ ' + tr(lang, 'attack'), onClick: enterAttackMode, danger: true });
+    }
+    if (selected.moved) {
+      // can still attack after move; add cancel only if just moved this turn
+      const view = useGameStore.getState().viewUnits.find((unit) => unit.id === selected.id);
+      if (view && !view.moving) actions.push({ key: 'wait', label: '⏳ ' + (lang === 'ru' ? 'Завершить' : 'Finish'), onClick: waitUnit });
+    }
+    const grave = engine.graves.find((candidate) => Math.abs(candidate.x - selected.x) + Math.abs(candidate.y - selected.y) === 1);
+    if (engine.hasAbility(selected.type, ABILITY.SUMMON) && grave) {
+      actions.push({ key: 'raise', label: '☠ ' + tr(lang, 'revive'), onClick: raiseSkeleton });
+    }
+    if (map.tiles[selected.y * map.width + selected.x] === 36 && engine.hasAbility(selected.type, ABILITY.SKILLED_REPAIR)) {
+      actions.push({ key: 'repairRuin', label: '🏚 ' + tr(lang, 'repair'), onClick: repairRuin });
+    }
+    const selTile = map.tiles[selected.y * map.width + selected.x];
+    const selType = engine.getTileType(selTile);
+    const selOwner = getBuildingOwner(selTile);
+    if ((selType === 7 || selType === 9) && selOwner !== faction + 1) {
+      if (selType === 7 && (engine.hasAbility(selected.type, ABILITY.CAPTURE_VILLAGE) || engine.hasAbility(selected.type, ABILITY.KING))) {
+        actions.push({ key: 'captureV', label: '🏴 ' + tr(lang, 'capture'), onClick: capture });
+      }
+      if (selType === 9 && engine.hasAbility(selected.type, ABILITY.KING)) {
+        actions.push({ key: 'captureC', label: '🏰 ' + tr(lang, 'capture'), onClick: capture });
+      }
+    }
+    const allyWounded = engine.units.some((unit) => unit.faction === selected.faction && unit.id !== selected.id && Math.abs(unit.x - selected.x) + Math.abs(unit.y - selected.y) === 1 && unit.hp < unit.maxHp);
+    if (engine.hasAbility(selected.type, ABILITY.HEAL) && allyWounded) {
+      actions.push({ key: 'heal', label: '❤ ' + tr(lang, 'repair'), onClick: healAlly });
+    }
+    if (!selected.moved && !selected.finished) {
+      actions.push({ key: 'wait', label: '⏳ ' + tr(lang, 'move'), onClick: () => selectUnit(null) });
+    }
+    actions.push({ key: 'wait2', label: '⏳ ' + (lang === 'ru' ? 'Ждать' : 'Wait'), onClick: waitUnit });
+  }
+
+  if (isOwnCastle) {
+    actions.push({ key: 'buy', label: '🛒 ' + tr(lang, 'buy'), onClick: () => useGameStore.setState({ buyModal: { open: true, x: cursorTile.x, y: cursorTile.y } }) });
+  }
+
+  const terrainName = (lang === 'ru'
+    ? ['Дорога', 'Снег', 'Лес', 'Холм', 'Гора', 'Вода', 'Мост', 'Деревня', 'Руины', 'Замок', 'Вулкан', 'Снег']
+    : ['Road', 'Snow', 'Forest', 'Hill', 'Mountain', 'Water', 'Bridge', 'Village', 'Ruins', 'Castle', 'Volcano', 'Snow'])[tileType];
+  const terrainDef = engine.getTerrainDefence(tile);
+
+  return (
+    <>
+      {!panelHidden && (
+        <div className="actionPanel" style={{ ['--turn-color' as string]: `var(--fcb-${['blue', 'red', 'green', 'black', 'yellow', 'violet'][faction]})` }}>
+          <div className="endTurnSection">
+            <button className="endTurnBtn" onClick={endTurn} title={tr(lang, 'endTurn')}>⏭</button>
+          </div>
+          <div className="sideSection">
+            <canvas
+              ref={miniRef}
+              className="miniMapCanvas"
+              onClick={(event) => {
+                const canvas = event.currentTarget;
+                const rect = canvas.getBoundingClientRect();
+                const scale = canvas.width / map.width / (rect.width / canvas.width);
+                const tx = Math.floor(((event.clientX - rect.left) / rect.width) * map.width);
+                const ty = Math.floor(((event.clientY - rect.top) / rect.height) * map.height);
+                rendererRef.current?.centerOn(map, tx, ty);
+                void scale;
+              }}
+            />
+            <div className="panelTools">
+              <button className="panelTool" onClick={() => setPanelHidden(true)} title={tr(lang, 'hidePanel')}>▾</button>
+            </div>
+          </div>
+          <div className="actionMiddle">
+            <div className="middleActions">
+              {actions.length === 0 && <span className="noActions">{lang === 'ru' ? 'Выбери юнит или замок' : 'Select a unit or castle'}</span>}
+              {actions.map((action) => (
+                <button key={action.key} className={`actionBtn${action.danger ? ' danger' : ''}`} onClick={action.onClick} disabled={action.disabled}>
+                  {action.label}
+                </button>
+              ))}
+            </div>
+            <div className="infoBlock">
+              <div className="infoBar">
+                <span className="infoChip">🪙 {gold}</span>
+                <span className="infoChip dim">+{income}</span>
+                <span className="infoChip dim">{units}/{maxUnits}</span>
+              </div>
+              <div className="infoCards">
+                <button
+                  className="infoRow tileRow"
+                  onClick={() => useGameStore.setState({ tileInfo: { open: true, x: cursorTile.x, y: cursorTile.y } })}
+                >
+                  <span className="infoName">{terrainName}{terrainDef > 0 ? ` ·${terrainDef}` : ''}</span>
+                </button>
+                <button
+                  className="infoRow unitRow"
+                  onClick={() => tileUnderUnit && useGameStore.setState({ unitInfo: { open: true, unitId: tileUnderUnit.id } })}
+                  disabled={!tileUnderUnit}
+                >
+                  <span className="infoName">
+                    {tileUnderUnit
+                      ? `${UNIT_LABELS[lang][tileUnderUnit.type]} · ${tileUnderUnit.hp}/${tileUnderUnit.maxHp} HP`
+                      : tr(lang, 'none')}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {panelHidden && (
+        <button className="restorePanelButton" onClick={() => setPanelHidden(false)}>▲</button>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@trs/realtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "prepare-data": "node scripts/prepare-data.mjs",
+    "test:e2e": "node test/e2e.mjs"
+  },
+  "dependencies": {
+    "@trs/engine": "workspace:*",
+    "@trs/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "wrangler": "^4.40.0",
+    "ws": "^8.21.3"
+  }
+}

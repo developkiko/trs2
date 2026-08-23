@@ -1,0 +1,39 @@
+import { NextResponse } from 'next/server';
+import { desc, eq, sql } from 'drizzle-orm';
+import { db, schema } from '@/db';
+import { requireAdmin } from '@/lib/admin';
+
+export const runtime = 'nodejs';
+
+export async function GET() {
+  const guard = await requireAdmin();
+  if (!guard.ok) {
+    return NextResponse.json({ error: guard.error }, { status: guard.status });
+  }
+
+  const rows = await db()
+    .select({
+      id: schema.users.id,
+      username: schema.users.username,
+      displayName: schema.users.displayName,
+      role: schema.users.role,
+      bannedAt: schema.users.bannedAt,
+      createdAt: schema.users.createdAt,
+      wins: schema.userStats.wins,
+      losses: schema.userStats.losses,
+      mapCount: sql<number>`(select count(*) from ${schema.maps} where ${schema.maps.ownerId} = ${schema.users.id})`,
+    })
+    .from(schema.users)
+    .leftJoin(schema.userStats, eq(schema.userStats.userId, schema.users.id))
+    .orderBy(desc(schema.users.createdAt))
+    .limit(500);
+
+  return NextResponse.json({
+    users: rows.map((row) => ({
+      ...row,
+      wins: row.wins ?? 0,
+      losses: row.losses ?? 0,
+      mapCount: Number(row.mapCount ?? 0),
+    })),
+  });
+}

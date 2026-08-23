@@ -1,0 +1,68 @@
+import { sql } from 'drizzle-orm';
+import { bigint, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
+
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    username: varchar('username', { length: 32 }).notNull(),
+    passwordHash: text('password_hash').notNull(),
+    displayName: varchar('display_name', { length: 32 }),
+    role: varchar('role', { length: 16 }).notNull().default('user'),
+    telegramId: bigint('telegram_id', { mode: 'bigint' }),
+    bannedAt: timestamp('banned_at', { withTimezone: true }),
+    settings: jsonb('settings').notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('users_username_uq').on(table.username),
+    uniqueIndex('users_telegram_uq').on(table.telegramId),
+  ],
+);
+
+export const maps = pgTable(
+  'maps',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 60 }).notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    /** { tilesB64: string, units: Array<{type,faction,x,y}> } (row-major tiles) */
+    data: jsonb('data').notNull(),
+    /** private | public | official */
+    visibility: varchar('visibility', { length: 16 }).notNull().default('private'),
+    playsCount: integer('plays_count').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('maps_owner_idx').on(table.ownerId),
+    index('maps_visibility_idx').on(table.visibility),
+  ],
+);
+
+export const matches = pgTable('matches', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  mapId: uuid('map_id').references(() => maps.id, { onDelete: 'set null' }),
+  /** hotseat | online */
+  mode: varchar('mode', { length: 16 }).notNull(),
+  /** running | finished | aborted */
+  status: varchar('status', { length: 16 }).notNull().default('running'),
+  players: jsonb('players').notNull(),
+  winnerUserId: uuid('winner_user_id').references(() => users.id, { onDelete: 'set null' }),
+  winnerTeam: integer('winner_team'),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+});
+
+export const userStats = pgTable('user_stats', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  wins: integer('wins').notNull().default(0),
+  losses: integer('losses').notNull().default(0),
+  finished: integer('finished').notNull().default(0),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

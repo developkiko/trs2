@@ -1,0 +1,13 @@
+MoveRange 4
+Attack 60 60
+Defence 20
+AttackRange 1 1
+Cost 400
+
+CharCount 1
+
+CharPos 0 2 92
+
+HasProperty 2
+HasProperty 3
+HasProperty 4
