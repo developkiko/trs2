@@ -9,22 +9,21 @@ dist/
 .wrangler/
 .pnpm-store/
 
-# Reference materials & old attempts (not part of the web app):
-# - Sources/: decompiled J2ME original, emulators, the old node/ attempt
-Sources/
-node/
-the-real-skirmish-remote/
-bckps/
-fonts/
-game-info/
-images/
-.gstack/
+# Reference materials & old attempts at the repo root only (anchored with /):
+/Sources/
+/node/
+/the-real-skirmish-remote/
+/bckps/
+/fonts/
+/game-info/
+/images/
+/.gstack/
 
-# Loose research artifacts from the porting sessions
-ae2_patch_*.cjs
-GameApp_snapshot.ts
-inspect_map_state.ps1
-node-src.zip
-node-ui-review.zip
-original_*.txt
-inf.txt
+# Loose research artifacts from the porting sessions (root only)
+/ae2_patch_*.cjs
+/GameApp_snapshot.ts
+/inspect_map_state.ps1
+/node-src.zip
+/node-ui-review.zip
+/original_*.txt
+/inf.txt
