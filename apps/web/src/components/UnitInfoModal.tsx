@@ -22,7 +22,7 @@ export default function UnitInfoModal() {
         <h2 className="panelTitle">
           <span
             className="unit-idle-preview"
-            style={{ backgroundImage: `url(/assets/images/units/${['blue', 'red', 'green', 'black', 'yellow', 'violet'][unit.faction]}.png)`, backgroundPositionX: `-${unit.type * 24}px` }}
+            style={{ backgroundImage: `url(/assets/images/units/${['blue', 'red', 'green', 'black', 'yellow', 'violet'][unit.faction]}.png)`, backgroundPositionX: `calc(${unit.type} * var(--u) * -1)` }}
           />
           {UNIT_LABELS[lang][unit.type]} · {unit.hp}/{unit.maxHp} HP
         </h2>

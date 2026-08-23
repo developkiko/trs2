@@ -1093,6 +1093,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   updatePreview(x, y) {
     const { engine, selectedUnitId, pathPreview } = get();
     if (!engine || selectedUnitId === null) return;
+    const mover = engine.getUnit(selectedUnitId);
+    // moved units may still attack/wait, but never move again this turn
+    if (!mover || mover.moved || mover.finished) {
+      if (pathPreview) set({ pathPreview: null });
+      return;
+    }
     if (pathPreview?.end && pathPreview.end.x === x && pathPreview.end.y === y) return;
     const reachable = engine.computeReachable(selectedUnitId).reachable;
     for (let rx = 0; rx < reachable.length; rx += 1) {
@@ -1429,3 +1435,8 @@ export function abilityDescription(lang: Lang, bit: number): string {
 }
 
 export { ABILITY };
+
+// Debug/automation hook (headless tests, console tinkering).
+if (typeof window !== 'undefined') {
+  (window as unknown as { __trs: typeof useGameStore }).__trs = useGameStore;
+}

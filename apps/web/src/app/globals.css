@@ -747,17 +747,20 @@ input {
 }
 
 .unit-idle-preview {
+  /* unit sheet: 12 units x 2 frames laid out in one row pair; show exactly
+     one unit cell via background-size derived from the display size --u */
+  --u: 24px;
   display: inline-block;
-  width: 24px;
-  height: 24px;
+  width: var(--u);
+  height: var(--u);
   background-repeat: no-repeat;
-  background-size: auto 24px;
+  background-size: calc(var(--u) * 12) calc(var(--u) * 2);
   image-rendering: pixelated;
   animation: unitIdle 1.4s steps(1) infinite;
 }
 
 @keyframes unitIdle {
-  50% { background-position-y: -24px; }
+  50% { background-position-y: var(--u); }
 }
 
 .buyName {
@@ -782,10 +785,9 @@ input {
 }
 
 .buyPreviewIcon {
+  --u: 48px;
   width: 48px;
   height: 48px;
-  background-size: auto 48px;
-  animation: none;
 }
 
 .buyInfoName {

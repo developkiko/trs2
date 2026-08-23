@@ -61,7 +61,7 @@ export default function BuyModal() {
                 >
                   <span
                     className="buyIcon unit-idle-preview"
-                    style={{ backgroundImage: `url(/assets/images/units/${['blue', 'red', 'green', 'black', 'yellow', 'violet'][faction]}.png)`, backgroundPositionX: `-${candidate.type * 24}px` }}
+                    style={{ backgroundImage: `url(/assets/images/units/${['blue', 'red', 'green', 'black', 'yellow', 'violet'][faction]}.png)`, backgroundPositionX: `calc(${candidate.type} * var(--u) * -1)` }}
                   />
                   <span className="buyName">{UNIT_LABELS[lang][candidate.type]}</span>
                   <span className="buyCost">🪙 {candidateCost}</span>
@@ -74,7 +74,7 @@ export default function BuyModal() {
               <div className="buyPreview">
                 <span
                   className="unit-idle-preview buyPreviewIcon"
-                  style={{ backgroundImage: `url(/assets/images/units/${['blue', 'red', 'green', 'black', 'yellow', 'violet'][faction]}.png)`, backgroundPositionX: `-${entry.type * 24}px` }}
+                  style={{ backgroundImage: `url(/assets/images/units/${['blue', 'red', 'green', 'black', 'yellow', 'violet'][faction]}.png)`, backgroundPositionX: `calc(${entry.type} * var(--u) * -1)` }}
                 />
                 <div>
                   <div className="buyInfoName">{UNIT_LABELS[lang][entry.type]}</div>

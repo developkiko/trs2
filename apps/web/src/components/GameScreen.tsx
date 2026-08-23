@@ -29,6 +29,9 @@ export default function GameScreen() {
     if (!state.assets || !state.map) return;
     const renderer = new CanvasRenderer(state.assets);
     rendererRef.current = renderer;
+    if (typeof window !== 'undefined') {
+      (window as unknown as { __renderer?: CanvasRenderer }).__renderer = renderer;
+    }
     const host = hostRef.current;
     if (!host) return;
     host.appendChild(renderer.canvas);
@@ -160,12 +163,18 @@ export default function GameScreen() {
       const occupant = engineState.unitAt(tile.x, tile.y);
       const selected = current.selectedUnitId !== null ? engineState.getUnit(current.selectedUnitId) : null;
 
-      if (selected && !selected.moved && current.pathPreview?.end && current.pathPreview.end.x === tile.x && current.pathPreview.end.y === tile.y) {
+      // (re)build the move preview for the tapped tile — touch devices get no
+      // prior pointermove, so the path must be computed at tap time
+      if (selected && !selected.moved && !selected.finished) {
+        current.updatePreview(tile.x, tile.y);
+      }
+      const preview = store.getState().pathPreview;
+      if (selected && !selected.moved && preview?.end && preview.end.x === tile.x && preview.end.y === tile.y) {
         current.confirmMove(tile.x, tile.y);
         return;
       }
 
-      if (occupant && occupant.faction === engineState.currentFaction && !occupant.finished && !(occupant.moved && !occupant.finished)) {
+      if (occupant && occupant.faction === engineState.currentFaction && !occupant.finished) {
         current.selectUnit(occupant.id);
         return;
       }

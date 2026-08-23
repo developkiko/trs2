@@ -268,14 +268,6 @@ export class CanvasRenderer {
       }
     }
 
-    if (tile === 30) {
-      const bridge = this.assets.tiles.get(29);
-      if (bridge) {
-        this.ctx.drawImage(bridge, px, py);
-        return true;
-      }
-    }
-
     if (tile === 36) {
       const image = this.assets.uiImages.get('willage1');
       if (image) {

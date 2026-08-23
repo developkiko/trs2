@@ -339,7 +339,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
 
 export const EDITOR_PALETTE: Array<{ id: string; tiles: number[] }> = [
   { id: 'water', tiles: [5, 7, 14, 11, 13, 10, 12, 9, 1, 3, 0, 2, 8, 6, 4] },
-  { id: 'land', tiles: [17, 18, 27, 24, 28, 15, 19, 22, 23, 21, 16, 20, 26, 25, 29] },
+  { id: 'land', tiles: [17, 18, 27, 24, 30, 15, 19, 22, 23, 21, 16, 20, 26, 25, 29] },
   { id: 'buildings', tiles: [36, 37, 100, 99, 101, 31, 32, 33, 34, 35] },
 ];
 

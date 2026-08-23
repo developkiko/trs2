@@ -18,7 +18,6 @@ export default function ActionPanel({ rendererRef }: Props) {
   const version = useGameStore((state) => state.version);
   const selectedUnitId = useGameStore((state) => state.selectedUnitId);
   const attackMode = useGameStore((state) => state.attackMode);
-  const selectUnit = useGameStore((state) => state.selectUnit);
   const enterAttackMode = useGameStore((state) => state.enterAttackMode);
   const attackCurrentTarget = useGameStore((state) => state.attackCurrentTarget);
   const capture = useGameStore((state) => state.capture);
@@ -106,11 +105,8 @@ export default function ActionPanel({ rendererRef }: Props) {
     if (hasTargets || canSiege) {
       actions.push({ key: 'attack', label: '⚔ ' + tr(lang, 'attack'), onClick: enterAttackMode, danger: true });
     }
-    if (selected.moved) {
-      // can still attack after move; add cancel only if just moved this turn
-      const view = useGameStore.getState().viewUnits.find((unit) => unit.id === selected.id);
-      if (view && !view.moving) actions.push({ key: 'wait', label: '⏳ ' + (lang === 'ru' ? 'Завершить' : 'Finish'), onClick: waitUnit });
-    }
+    // moved units can still attack (unless stationary-fire like the
+    // catapult); the shared Wait button below finishes their turn
     const grave = engine.graves.find((candidate) => Math.abs(candidate.x - selected.x) + Math.abs(candidate.y - selected.y) === 1);
     if (engine.hasAbility(selected.type, ABILITY.SUMMON) && grave) {
       actions.push({ key: 'raise', label: '☠ ' + tr(lang, 'revive'), onClick: raiseSkeleton });
@@ -132,9 +128,6 @@ export default function ActionPanel({ rendererRef }: Props) {
     const allyWounded = engine.units.some((unit) => unit.faction === selected.faction && unit.id !== selected.id && Math.abs(unit.x - selected.x) + Math.abs(unit.y - selected.y) === 1 && unit.hp < unit.maxHp);
     if (engine.hasAbility(selected.type, ABILITY.HEAL) && allyWounded) {
       actions.push({ key: 'heal', label: '❤ ' + tr(lang, 'repair'), onClick: healAlly });
-    }
-    if (!selected.moved && !selected.finished) {
-      actions.push({ key: 'wait', label: '⏳ ' + tr(lang, 'move'), onClick: () => selectUnit(null) });
     }
     actions.push({ key: 'wait2', label: '⏳ ' + (lang === 'ru' ? 'Ждать' : 'Wait'), onClick: waitUnit });
   }

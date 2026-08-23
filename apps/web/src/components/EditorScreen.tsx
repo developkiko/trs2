@@ -7,7 +7,8 @@ import { tr, useGameStore } from '@/lib/gameStore';
 import { EDITOR_PALETTE, USER_MAPS_KEY, useEditorStore } from '@/lib/editorStore';
 
 function drawEditorTile(ctx: CanvasRenderingContext2D, assets: AssetManager, tile: number, px: number, py: number): void {
-  if (tile <= 29) {
+  if (tile <= 30) {
+    // 0..27 terrain, 28 castle facade, 29/30 vertical/horizontal bridges
     const image = assets.tiles.get(tile);
     if (image) ctx.drawImage(image, px, py);
     return;
@@ -22,7 +23,6 @@ function drawEditorTile(ctx: CanvasRenderingContext2D, assets: AssetManager, til
     image = tile % 2 === 1 ? ui(`castle${owner + 2}`) : ui(`willage${owner + 3}`);
   } else if (tile >= 31 && tile <= 35) image = ui(`build${tile - 30}`);
   else if (tile >= 120 && tile < 126) image = assets.tiles.get(36);
-  else if (tile === 30) image = assets.tiles.get(29);
   else if (tile >= 38 && tile <= 46) {
     const owner = Math.floor((tile - 38) / 2);
     image = (tile - 38) % 2 === 1 ? ui(`castle${owner + 2}`) : ui(`willage${owner + 3}`);
