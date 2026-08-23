@@ -16,8 +16,5 @@ class_name = "MatchRoom"
 tag = "v1"
 new_sqlite_classes = ["LobbyDO", "MatchRoom"]
 
-# dev / deploy secrets:
+# Secret (required): set with
 #   wrangler secret put REALTIME_SECRET   (must equal web AUTH_SECRET)
-[vars]
-# fallback dev secret (matches the web app default)
-REALTIME_SECRET = "trs-dev-secret-change-me"
