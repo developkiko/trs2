@@ -747,8 +747,10 @@ input {
 }
 
 .unit-idle-preview {
-  /* unit sheet: 12 units x 2 frames laid out in one row pair; show exactly
-     one unit cell via background-size derived from the display size --u */
+  /* unit sheet: 12 units x 2 frames; show exactly one unit cell via
+     background-size derived from the display size --u. Frame 2 sits BELOW
+     frame 1 (map renderer uses sy = frame * 24), so the shift is negative.
+     Timing matches the map: 18 rAF ticks per frame ~ 0.3s (0.6s cycle). */
   --u: 24px;
   display: inline-block;
   width: var(--u);
@@ -756,11 +758,11 @@ input {
   background-repeat: no-repeat;
   background-size: calc(var(--u) * 12) calc(var(--u) * 2);
   image-rendering: pixelated;
-  animation: unitIdle 1.4s steps(1) infinite;
+  animation: unitIdle 0.6s steps(1) infinite;
 }
 
 @keyframes unitIdle {
-  50% { background-position-y: var(--u); }
+  50% { background-position-y: calc(var(--u) * -1); }
 }
 
 .buyName {
