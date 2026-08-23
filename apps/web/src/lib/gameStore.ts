@@ -848,12 +848,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   async loginServer(username, password) {
-    const body = new URLSearchParams({ username, password, redirect: 'false' });
     try {
+      // Auth.js needs the csrf token + matching cookie (same-origin fetch
+      // forwards cookies automatically)
+      const { csrfToken } = await fetch('/api/auth/csrf').then((r) => r.json());
       const response = await fetch('/api/auth/callback/credentials', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
+        body: new URLSearchParams({ username, password, csrfToken, redirect: 'false', json: 'true' }),
       });
       if (!response.ok) {
         return { ok: false, error: 'invalid-credentials' };
