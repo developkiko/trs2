@@ -9,6 +9,7 @@ import BuyModal from './BuyModal';
 import UnitInfoModal from './UnitInfoModal';
 import TileInfoModal from './TileInfoModal';
 import VictoryOverlay from './VictoryOverlay';
+import GameMenuModal from './GameMenuModal';
 
 export default function GameScreen() {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -21,8 +22,7 @@ export default function GameScreen() {
   const attackMode = useGameStore((state) => state.attackMode);
   const turnFlash = useGameStore((state) => state.turnFlash);
   const engine = useGameStore((state) => state.engine);
-  const aiBusy = useGameStore((state) => state.aiBusy);
-  const aiFocusUnitId = useGameStore((state) => state.aiFocusUnitId);
+  const settings = useGameStore((state) => state.settings);
 
   useEffect(() => {
     const state = store.getState();
@@ -39,7 +39,6 @@ export default function GameScreen() {
     renderer.fitMap(state.map);
 
     let raf = 0;
-    let lastFxCount = 0;
     const loop = () => {
       const current = store.getState();
       if (!current.engine || !current.map) return;
@@ -53,22 +52,15 @@ export default function GameScreen() {
           else if (fx.kind === 'spark') renderer.addHitEffect(fx.x, fx.y, 'spark');
           else renderer.addFloatText(fx.x, fx.y, fx.text);
         }
-        lastFxCount = queue.length;
         useGameStore.setState({ fxQueue: [] });
-      } else {
-        lastFxCount = 0;
       }
-      void lastFxCount;
 
       // animate movement
-      let anyMoving = false;
       for (const unit of current.viewUnits) {
         if (!unit.moving) continue;
-        anyMoving = true;
         const stillMoving = renderer.updateUnitMovement(unit);
         if (!stillMoving) current.finishMoveAnimation(unit.id);
       }
-      void anyMoving;
 
       const attackTargets = current.attackMode && current.selectedUnitId !== null
         ? current.engine.getAttackTargets(current.selectedUnitId)
@@ -83,7 +75,7 @@ export default function GameScreen() {
       // selection marker
       for (const unit of current.viewUnits) unit.selected = unit.id === current.selectedUnitId;
 
-      renderer.renderMap(current.map, current.viewUnits, current.pathPreview, current.graves, attackCells);
+      renderer.renderMap(current.map, current.viewUnits, current.pathPreview, current.graves, attackCells, current.inspect);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -94,6 +86,7 @@ export default function GameScreen() {
     let moved = false;
     let lastX = 0;
     let lastY = 0;
+    let lastTap = { time: 0, x: -1, y: -1 };
 
     const tileFromEvent = (event: PointerEvent | MouseEvent) => {
       const current = store.getState();
@@ -106,7 +99,7 @@ export default function GameScreen() {
       moved = false;
       lastX = event.clientX;
       lastY = event.clientY;
-      canvas.setPointerCapture(event.pointerId);
+      canvas.setPointerCapture?.(event.pointerId);
     };
 
     const onPointerMove = (event: PointerEvent) => {
@@ -122,9 +115,15 @@ export default function GameScreen() {
           return;
         }
       }
+      // live cursor tracking for the info panel (hover on desktop)
+      const tile = tileFromEvent(event);
+      if (tile) {
+        renderer.cursor.x = tile.x;
+        renderer.cursor.y = tile.y;
+        store.getState().setCursorTile(tile);
+      }
       const current = store.getState();
       if (current.attackMode || current.selectedUnitId === null || !current.map) return;
-      const tile = renderer.pointerToTile(current.map, event.clientX, event.clientY);
       if (tile && current.viewUnits.some((unit) => unit.moving)) return;
       if (tile) current.updatePreview(tile.x, tile.y);
     };
@@ -132,16 +131,29 @@ export default function GameScreen() {
     const onPointerUp = (event: PointerEvent) => {
       const wasDragging = dragging;
       dragging = false;
-      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+      if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
       if (!wasDragging || moved) return;
       const current = store.getState();
-      if (current.aiBusy) return;
       const engineState = current.engine;
       if (!engineState || !current.map) return;
       const tile = tileFromEvent(event);
       if (!tile) return;
       renderer.cursor.x = tile.x;
       renderer.cursor.y = tile.y;
+      current.setCursorTile(tile);
+      current.clearInspect();
+
+      if (current.aiBusy) return;
+
+      // double-tap/click on the selected unit finishes its turn
+      const now = Date.now();
+      const isDoubleTap = lastTap.x === tile.x && lastTap.y === tile.y && now - lastTap.time < 350;
+      lastTap = { time: now, x: tile.x, y: tile.y };
+      const tappedUnit = engineState.unitAt(tile.x, tile.y);
+      if (isDoubleTap && current.settings.dblTapFinish && tappedUnit && tappedUnit.id === current.selectedUnitId && !tappedUnit.finished) {
+        current.waitUnit();
+        return;
+      }
 
       if (current.attackMode && current.selectedUnitId !== null) {
         const targets = engineState.getAttackTargets(current.selectedUnitId);
@@ -174,6 +186,18 @@ export default function GameScreen() {
         return;
       }
 
+      // own castle: open the buy dialog straight away (LMB, item 6) unless an
+      // own active unit stands there (that unit gets selected first)
+      const tileId = current.map.tiles[tile.y * current.map.width + tile.x] ?? 0;
+      const tileType = engineState.getTileType(tileId);
+      const owner = tileType === 9 ? (tileId >= 100 && tileId < 112 ? ((tileId - 100) >> 1) + 1 : tileId === 99 ? 0 : 0) : -1;
+      const isOwnCastle = tileType === 9 && owner === engineState.currentFaction + 1;
+      const activeOwnUnit = occupant && occupant.faction === engineState.currentFaction && !occupant.finished;
+      if (isOwnCastle && !activeOwnUnit) {
+        useGameStore.setState({ buyModal: { open: true, x: tile.x, y: tile.y } });
+        return;
+      }
+
       if (occupant && occupant.faction === engineState.currentFaction && !occupant.finished) {
         current.selectUnit(occupant.id);
         return;
@@ -186,9 +210,15 @@ export default function GameScreen() {
     };
 
     const onContextMenu = (event: MouseEvent) => {
+      // inspect any unit: yellow move grid + translucent attack edges
       event.preventDefault();
-      store.getState().selectUnit(null);
-      useGameStore.setState({ attackMode: false });
+      const current = store.getState();
+      if (!current.engine || !current.map) return;
+      const tile = tileFromEvent(event);
+      if (!tile) return;
+      const unit = current.engine.unitAt(tile.x, tile.y);
+      if (unit) current.inspectUnit(unit.id);
+      else current.clearInspect();
     };
 
     const onWheel = (event: WheelEvent) => {
@@ -203,7 +233,9 @@ export default function GameScreen() {
       if (current.aiBusy && event.key !== 'Escape') return;
       switch (event.key) {
         case 'Escape':
-          current.selectUnit(null);
+          if (current.inspect) current.clearInspect();
+          else if (current.gameMenuOpen) current.setGameMenuOpen(false);
+          else if (current.lockedUnitId === null) current.selectUnit(null);
           useGameStore.setState({ attackMode: false });
           break;
         case 'Enter':
@@ -249,6 +281,19 @@ export default function GameScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // apply the background setting (snow / water / color)
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    if (settings.backgroundMode === 'color') {
+      renderer.setBackground({ mode: 'color', color: settings.backgroundColor });
+    } else if (settings.backgroundMode === 'water') {
+      renderer.setBackground({ mode: 'sea', color: '#0d2c52' });
+    } else {
+      renderer.setBackground({ mode: 'snow', color: '#c9d4dc' });
+    }
+  }, [settings.backgroundMode, settings.backgroundColor]);
+
   // re-center camera on new turn
   useEffect(() => {
     if (!rendererRef.current || !engine || !map) return;
@@ -258,13 +303,17 @@ export default function GameScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine?.currentFaction, turnFlash?.id]);
 
-  // follow AI-acted units
+  // follow AI-acted units / locked unit after move
+  const aiFocusUnitId = useGameStore((state) => state.aiFocusUnitId);
+  const lockedUnitId = useGameStore((state) => state.lockedUnitId);
   useEffect(() => {
-    if (!rendererRef.current || !engine || !map || aiFocusUnitId === null) return;
-    const unit = engine.getUnit(aiFocusUnitId);
+    if (!rendererRef.current || !engine || !map) return;
+    const focusId = aiFocusUnitId ?? lockedUnitId;
+    if (focusId === null) return;
+    const unit = engine.getUnit(focusId);
     if (unit) rendererRef.current.centerOn(map, unit.x, unit.y);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aiFocusUnitId]);
+  }, [aiFocusUnitId, lockedUnitId]);
 
   useEffect(() => {
     if (!turnFlash) return;
@@ -285,6 +334,7 @@ export default function GameScreen() {
       <BuyModal />
       <UnitInfoModal />
       <TileInfoModal />
+      <GameMenuModal />
       {turnFlash && (
         <div className="turnFlash" key={turnFlash.id} style={{ ['--flash-color' as string]: `rgb(var(--fc-${['blue', 'red', 'green', 'black', 'yellow', 'violet'][turnFlash.faction]}))` }}>
           {useGameStore.getState().lang === 'ru' ? 'Ход' : 'Turn'} «{turnFlash.label}»

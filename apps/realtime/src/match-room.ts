@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { GameEngine } from '@trs/engine';
-import type { EngineResult } from '@trs/engine';
+import { GameEngine, Rng, planSingleUnitStep } from '@trs/engine';
+import type { AiStep, EngineResult } from '@trs/engine';
 import { snapshotToWire, wireToSnapshot, type WireSnapshot } from '@trs/shared';
 import { getMap, getTileset, getUnitDataByType, gameData } from './data';
 import { verifyToken } from './token';
@@ -12,6 +12,9 @@ interface RoomConfig {
   money: number;
   maxUnits: number;
   turnSeconds: number;
+  autoTimer: boolean;
+  victoryMode: 'default' | 'kings' | 'castles' | 'both';
+  victoryKills: number;
   createdAt: number;
 }
 
@@ -119,6 +122,10 @@ export class MatchRoom extends DurableObject {
       this.broadcast({ t: 'chat', from: meta.name, text });
       return;
     }
+    if (type === 'ping') {
+      this.sendTo(ws, { t: 'pong', ts: Number(message.ts ?? Date.now()) });
+      return;
+    }
     if (type === 'start') {
       await this.handleStart(meta);
       return;
@@ -140,14 +147,68 @@ export class MatchRoom extends DurableObject {
   }
 
   async alarm(): Promise<void> {
-    // turn timer: auto end turn while running
-    if (!this.engine || this.phase !== 'running') return;
+    if (!this.engine || this.phase !== 'running' || !this.config) return;
+
+    if (this.perUnitTimer()) {
+      // per-unit auto play: finish one unit (auto-attack nearest valid), or
+      // end the turn when every unit acted and nothing can be bought
+      const faction = this.engine.currentFaction;
+      const rng = new Rng(Math.floor(Math.random() * 2 ** 31));
+      const step = planSingleUnitStep(this.engine, faction, rng);
+      if (step) {
+        await this.applyStep(step);
+      } else if (!this.engine.canBuyAny(faction)) {
+        const result = this.engine.endTurn();
+        if (result.ok) {
+          await this.pushUpdate(result);
+        }
+      }
+      this.scheduleTurnTimer();
+      await this.persist();
+      return;
+    }
+
+    // whole-turn timer (legacy mode)
     const result = this.engine.endTurn();
     if (result.ok) {
       await this.pushUpdate(result);
     }
     this.scheduleTurnTimer();
     await this.persist();
+  }
+
+  private perUnitTimer(): boolean {
+    return Boolean(this.config?.autoTimer && this.config.turnSeconds > 0);
+  }
+
+  private timerInfo(): { enabled: boolean; expiresAt: number } | undefined {
+    if (!this.config || this.phase !== 'running' || this.config.turnSeconds <= 0) return undefined;
+    return { enabled: true, expiresAt: Date.now() + this.config.turnSeconds * 1000 };
+  }
+
+  private async applyStep(step: AiStep): Promise<void> {
+    if (!this.engine) return;
+    for (const intent of step) {
+      let result: EngineResult = { ok: false, events: [], error: 'noop' };
+      switch (intent.kind) {
+        case 'buy': result = this.engine.buyUnit(intent.type!, intent.x!, intent.y!); break;
+        case 'move': result = this.engine.moveUnit(intent.unitId!, intent.x!, intent.y!); break;
+        case 'attack': result = this.engine.attack(intent.unitId!, intent.targetId!); break;
+        case 'siege': result = this.engine.siege(intent.unitId!, intent.x!, intent.y!); break;
+        case 'wait': result = this.engine.waitUnit(intent.unitId!); break;
+        case 'healAlly': result = this.engine.healAlly(intent.unitId!, intent.targetId); break;
+        case 'raiseSkeleton': result = this.engine.raiseSkeleton(intent.unitId!); break;
+        default: break;
+      }
+      if (result.ok) {
+        await this.pushUpdate(result);
+        if (this.engine.status === 'finished') {
+          this.phase = 'finished';
+          this.broadcast({ t: 'finished', winnerTeam: this.engine.winnerTeam, winnerFactions: this.engine.winnerFactions });
+          await this.reportToLobby();
+        }
+      }
+    }
   }
 
   // ---------------------------------------------------------------- handlers
@@ -211,13 +272,14 @@ export class MatchRoom extends DurableObject {
         money: this.config.money,
         maxUnits: this.config.maxUnits,
         seed: Math.floor(Math.random() * 2 ** 31),
+        victory: { mode: this.config.victoryMode, kills: this.config.victoryKills },
       },
       tileset: getTileset(),
       unitDataByType: getUnitDataByType(),
     });
     this.phase = 'running';
     this.version += 1;
-    this.broadcast({ t: 'started', snapshot: this.wireSnapshot(), version: this.version });
+    this.broadcast({ t: 'started', snapshot: this.wireSnapshot(), version: this.version, timer: this.timerInfo() });
     this.scheduleTurnTimer();
     await this.persist();
     await this.reportToLobby();
@@ -295,7 +357,8 @@ export class MatchRoom extends DurableObject {
       this.phase = 'finished';
       this.broadcast({ t: 'finished', winnerTeam: this.engine.winnerTeam, winnerFactions: this.engine.winnerFactions });
       await this.reportToLobby();
-    } else if (kind === 'endTurn') {
+    } else if (kind === 'endTurn' || this.perUnitTimer()) {
+      // per-unit mode: every accepted intent resets the countdown
       this.scheduleTurnTimer();
     }
     await this.persist();
@@ -308,6 +371,7 @@ export class MatchRoom extends DurableObject {
       events: result.events,
       snapshot: this.wireSnapshot(),
       version: this.version,
+      timer: this.timerInfo(),
     });
   }
 
@@ -359,6 +423,9 @@ export class MatchRoom extends DurableObject {
         turnSeconds: this.config.turnSeconds,
         money: this.config.money,
         maxUnits: this.config.maxUnits,
+        victoryMode: this.config.victoryMode,
+        victoryKills: this.config.victoryKills,
+        autoTimer: this.config.autoTimer,
       },
     });
   }
@@ -379,9 +446,13 @@ export class MatchRoom extends DurableObject {
         turnSeconds: this.config.turnSeconds,
         money: this.config.money,
         maxUnits: this.config.maxUnits,
+        victoryMode: this.config.victoryMode,
+        victoryKills: this.config.victoryKills,
+        autoTimer: this.config.autoTimer,
       },
       snapshot: this.phase === 'lobby' ? null : this.engine ? this.wireSnapshot() : null,
       version: this.version,
+      timer: this.timerInfo(),
     });
   }
 
@@ -405,7 +476,11 @@ export class MatchRoom extends DurableObject {
       this.version = stored.version ?? 0;
       if (stored.snapshot) {
         const deps = { tileset: getTileset(), unitDataByType: getUnitDataByType() };
-        this.engine = GameEngine.fromSnapshot(wireToSnapshot(stored.snapshot), deps);
+        const restored = wireToSnapshot(stored.snapshot);
+        this.engine = GameEngine.fromSnapshot(
+          { ...restored, kingKills: restored.kingKills ?? Array.from({ length: 6 }, () => 0), victory: restored.victory ?? null },
+          deps,
+        );
       }
     }
   }

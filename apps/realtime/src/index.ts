@@ -51,16 +51,20 @@ export default {
       return json(list.filter((entry) => entry.phase === 'lobby'));
     }
 
-    // POST /lobbies { token, name, mapId, money, maxUnits, turnSeconds } -> { id }
+    // POST /lobbies { token, name, mapId, money, maxUnits, turnSeconds, autoTimer, victoryMode, victoryKills } -> { id }
     if (path === '/lobbies' && request.method === 'POST') {
       const body = (await request.json().catch(() => null)) as
-        | { token?: string; name?: string; mapId?: string; money?: number; maxUnits?: number; turnSeconds?: number }
+        | { token?: string; name?: string; mapId?: string; money?: number; maxUnits?: number; turnSeconds?: number; autoTimer?: boolean; victoryMode?: string; victoryKills?: number }
         | null;
       if (!body?.token) return json({ error: 'no-token' }, 401);
       const payload = await verifyToken(body.token, env.REALTIME_SECRET);
       if (!payload) return json({ error: 'invalid-token' }, 401);
       const mapId = String(body.mapId ?? 's0');
       if (!gameData.maps[mapId]) return json({ error: 'unknown-map' }, 400);
+
+      const victoryMode = (['default', 'kings', 'castles', 'both'] as const).includes(body.victoryMode as never)
+        ? (body.victoryMode as 'default' | 'kings' | 'castles' | 'both')
+        : 'default';
 
       const matchId = crypto.randomUUID();
       const room = env.ROOM.get(env.ROOM.idFromName(matchId));
@@ -75,6 +79,9 @@ export default {
             money: Math.max(100, Math.min(200000, Number(body.money ?? 1000))),
             maxUnits: Math.max(5, Math.min(200, Number(body.maxUnits ?? 50))),
             turnSeconds: Math.max(0, Math.min(600, Number(body.turnSeconds ?? 120))),
+            autoTimer: Boolean(body.autoTimer),
+            victoryMode,
+            victoryKills: Math.max(0, Math.min(30, Math.round(Number(body.victoryKills ?? 0)))),
             createdAt: Date.now(),
           },
           host: { uid: payload.uid, name: payload.name },

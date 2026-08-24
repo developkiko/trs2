@@ -4,13 +4,22 @@ import { useEffect, useRef, useState } from 'react';
 import { ALL_FACTION_NAMES } from '@trs/shared';
 import { tr, useGameStore } from '@/lib/gameStore';
 
+function pingClass(ping: number): string {
+  if (ping < 120) return 'netGood';
+  if (ping < 300) return 'netMid';
+  return 'netBad';
+}
+
 export default function Hud() {
   const lang = useGameStore((state) => state.lang);
   const engine = useGameStore((state) => state.engine);
   const version = useGameStore((state) => state.version);
   const gameStartedAt = useGameStore((state) => state.gameStartedAt);
-  const setScreen = useGameStore((state) => state.setScreen);
-  const aiBusy = useGameStore((state) => state.aiBusy);
+  const settings = useGameStore((state) => state.settings);
+  const setGameMenuOpen = useGameStore((state) => state.setGameMenuOpen);
+  const online = useGameStore((state) => state.online);
+  const onlinePing = useGameStore((state) => state.onlinePing);
+  const timerExpires = useGameStore((state) => state.onlineTimerExpires);
   const [now, setNow] = useState(() => Date.now());
   const [fps, setFps] = useState(0);
   const frames = useRef(0);
@@ -33,8 +42,10 @@ export default function Hud() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  if (!engine) return null;
+  const isMyTurn = engine !== null && online?.status === 'running' && online.seatFaction === engine.currentFaction;
+  const secondsLeft = timerExpires && isMyTurn ? Math.max(0, Math.ceil((timerExpires - now) / 1000)) : null;
 
+  if (!engine) return null;
 
   const activePlayers = engine.players;
   const currentIndex = engine.turnOrder.indexOf(engine.currentFaction);
@@ -53,7 +64,7 @@ export default function Hud() {
           <span className="roundLine">
             <span className="label">{tr(lang, 'round')}:</span> <span className="value">{engine.round}</span>
           </span>
-          <span className="fps">{fps} {tr(lang, 'fps')}</span>
+          {settings.showFps && <span className="fps">{fps} {tr(lang, 'fps')}</span>}
         </span>
         <span className="playerSquares">
           {activePlayers.map((player, i) => {
@@ -72,8 +83,11 @@ export default function Hud() {
           })}
         </span>
         <span className="topHudControls">
-          {aiBusy && <span className="aiBadge">🤖 {useGameStore.getState().lang === 'ru' ? 'ИИ думает…' : 'AI thinking…'}</span>}
-          <button className="menuButton compact" onClick={() => setScreen('menu')} title="Menu">
+          {secondsLeft !== null && <span className={`timerChip${secondsLeft <= 10 ? ' urgent' : ''}`}>⏱ {secondsLeft}s</span>}
+          {settings.showNet && online && onlinePing !== null && (
+            <span className={`netChip ${pingClass(onlinePing)}`}>⇅ {onlinePing}ms</span>
+          )}
+          <button className="menuButton compact" onClick={() => setGameMenuOpen(true)} title={lang === 'ru' ? 'Меню игры' : 'Game menu'}>
             ☰
           </button>
         </span>

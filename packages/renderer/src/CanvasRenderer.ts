@@ -111,7 +111,7 @@ export class CanvasRenderer {
     }
   }
 
-  renderMap(map: SkirmishMap, units: RuntimeUnit[], preview: PathPreview | null, graves: Array<{ x: number; y: number; turnsLeft: number }> = [], attackCells: boolean[][] = []): void {
+  renderMap(map: SkirmishMap, units: RuntimeUnit[], preview: PathPreview | null, graves: Array<{ x: number; y: number; turnsLeft: number }> = [], attackCells: boolean[][] = [], inspect: { move: boolean[][]; attack: boolean[][] } | null = null): void {
     this.beginFrame();
     this.animationTick += 1;
 
@@ -121,6 +121,7 @@ export class CanvasRenderer {
 
     this.drawMapTiles(map);
     this.drawGraves(graves);
+    if (inspect) this.drawInspectOverlay(inspect);
     if (preview) this.drawMovementPreview(preview);
     this.drawAttackCells(attackCells);
     this.drawPath(preview);
@@ -129,6 +130,23 @@ export class CanvasRenderer {
     this.drawCursor(preview);
 
     this.ctx.restore();
+  }
+
+  private drawInspectOverlay(inspect: { move: boolean[][]; attack: boolean[][] }): void {
+    for (let x = 0; x < inspect.attack.length; x += 1) {
+      for (let y = 0; y < inspect.attack[x].length; y += 1) {
+        if (!inspect.attack[x][y]) continue;
+        this.ctx.fillStyle = 'rgba(255, 220, 80, 0.16)';
+        this.ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      }
+    }
+    for (let x = 0; x < inspect.move.length; x += 1) {
+      for (let y = 0; y < inspect.move[x].length; y += 1) {
+        if (!inspect.move[x][y]) continue;
+        this.ctx.fillStyle = 'rgba(255, 220, 80, 0.34)';
+        this.ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      }
+    }
   }
 
   updateUnitMovement(unit: RuntimeUnit): boolean {

@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { AssetManager } from '@trs/renderer';
 import { GameEngine, ABILITY, planAiTurn, Rng, type AiStep } from '@trs/engine';
 import type { EngineUnit, GameEvent, Grave } from '@trs/engine';
-import { wireToSnapshot } from '@trs/shared';
+import { snapshotToWire, wireToSnapshot } from '@trs/shared';
 import {
   ALL_FACTION_NAMES,
   TILE_SIZE,
@@ -49,11 +49,15 @@ export interface OnlineConfig {
   turnSeconds: number;
   money: number;
   maxUnits: number;
+  victoryMode?: VictoryMode;
+  victoryKills?: number;
+  autoTimer?: boolean;
 }
 
 export interface OnlineSession {
   ws: WebSocket | null;
   matchId: string;
+  uid?: string;
   status: 'connecting' | 'lobby' | 'running' | 'finished' | 'error';
   error: string;
   seatFaction: number | null;
@@ -76,7 +80,41 @@ export interface BattleSetup {
   maxUnits: number;
   graveLife: number;
   maxUnitLevel: number;
+  victoryMode: 'default' | 'kings' | 'castles' | 'both';
+  victoryKills: number;
   slots: SetupSlot[];
+}
+
+export type VictoryMode = BattleSetup['victoryMode'];
+
+export interface PlayerSettings {
+  music: boolean;
+  sound: boolean;
+  backgroundMode: 'snow' | 'water' | 'color';
+  backgroundColor: string;
+  showFps: boolean;
+  showNet: boolean;
+  dblTapFinish: boolean;
+}
+
+export const DEFAULT_SETTINGS: PlayerSettings = {
+  music: true,
+  sound: true,
+  backgroundMode: 'snow',
+  backgroundColor: '#090a08',
+  showFps: true,
+  showNet: true,
+  dblTapFinish: true,
+};
+
+export interface SaveRecord {
+  id: string;
+  name: string;
+  savedAt: number;
+  mapId: string;
+  mapName: string;
+  snapshot: import('@trs/shared').WireSnapshot;
+  setup: BattleSetup;
 }
 
 interface FxTarget {
@@ -153,7 +191,7 @@ interface GameStoreState {
   closeModals(): void;
   online: OnlineSession | null;
   realtimeUrl(): string;
-  createOnlineLobby(opts: { name: string; mapId: string; turnSeconds: number }): Promise<{ ok: boolean; id?: string; error?: string }>;
+  createOnlineLobby(opts: { name: string; mapId: string; turnSeconds: number; money?: number; maxUnits?: number; autoTimer?: boolean }): Promise<{ ok: boolean; id?: string; error?: string }>;
   connectOnline(matchId: string): Promise<void>;
   disconnectOnline(): void;
   sendIntent(kind: string, params?: Record<string, number | undefined>): void;
@@ -163,6 +201,23 @@ interface GameStoreState {
   maybeRunAi(): void;
   runNextAiStep(): void;
   stopAi(): void;
+  settings: PlayerSettings;
+  setSettings(patch: Partial<PlayerSettings>): void;
+  cursorTile: { x: number; y: number } | null;
+  setCursorTile(tile: { x: number; y: number } | null): void;
+  inspect: { move: boolean[][]; attack: boolean[][] } | null;
+  inspectUnit(unitId: number): void;
+  clearInspect(): void;
+  lockedUnitId: number | null;
+  gameMenuOpen: boolean;
+  setGameMenuOpen(open: boolean): void;
+  saves: SaveRecord[];
+  saveGame(name?: string): boolean;
+  loadSave(id: string): void;
+  deleteSave(id: string): void;
+  copyMapToUser(mapId: string): void;
+  onlinePing: number | null;
+  onlineTimerExpires: number | null;
 }
 
 let assetsSingleton: AssetManager | null = null;
@@ -176,6 +231,7 @@ function sfxTurn(engine: GameEngine): void {
 // AI step executor plumbing (module-scoped timer + queue)
 let aiQueue: AiStep[] = [];
 let aiTimer: ReturnType<typeof setTimeout> | null = null;
+let pingInterval: ReturnType<typeof setInterval> | null = null;
 
 function scheduleAiStep(): void {
   if (aiTimer !== null) clearTimeout(aiTimer);
@@ -298,6 +354,18 @@ function localGuestId(): string {
   return uid;
 }
 
+function loadSettingsFor(username: string | undefined): PlayerSettings {
+  if (typeof window === 'undefined') return { ...DEFAULT_SETTINGS };
+  const key = `trs-settings:${username ?? 'guest'}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    // ignore
+  }
+  return { ...DEFAULT_SETTINGS };
+}
+
 function buildMirrorEngine(wire: import('@trs/shared').WireSnapshot): GameEngine | null {
   const { assets } = useGameStore.getState();
   if (!assets) return null;
@@ -306,7 +374,11 @@ function buildMirrorEngine(wire: import('@trs/shared').WireSnapshot): GameEngine
     const data = assets.unitData.get(name);
     if (data) unitDataByType[type] = data;
   });
-  return GameEngine.fromSnapshot(wireToSnapshot(wire), { tileset: assets.tileset, unitDataByType });
+  const snapshot = wireToSnapshot(wire);
+  return GameEngine.fromSnapshot(
+    { ...snapshot, kingKills: snapshot.kingKills ?? Array.from({ length: 6 }, () => 0), victory: snapshot.victory ?? null },
+    { tileset: assets.tileset, unitDataByType },
+  );
 }
 
 function playSoundsForEvents(events: GameEvent[]): void {
@@ -382,10 +454,23 @@ function handleServerMessage(message: Record<string, unknown>): void {
   const store = useGameStore.getState();
   const type = message.t as string;
 
+  if (type === 'pong') {
+    const ts = Number(message.ts ?? 0);
+    if (ts) useGameStore.setState({ onlinePing: Date.now() - ts });
+    return;
+  }
+
+  const timer = message.timer as { enabled: boolean; expiresAt: number } | undefined;
+  const applyTimer = () => {
+    if (timer && timer.enabled) useGameStore.setState({ onlineTimerExpires: timer.expiresAt });
+    else useGameStore.setState({ onlineTimerExpires: null });
+  };
+
   if (type === 'welcome') {
     const phase = message.phase as OnlineSession['status'];
     const snapshot = message.snapshot as import('@trs/shared').WireSnapshot | null;
     setOnline({
+      uid: String(message.uid ?? ''),
       status: phase === 'lobby' ? 'lobby' : phase === 'finished' ? 'finished' : 'running',
       seatFaction: (message.seatFaction as number | null) ?? null,
       hostUid: message.hostUid as string,
@@ -393,6 +478,10 @@ function handleServerMessage(message: Record<string, unknown>): void {
       config: (message.config as OnlineConfig) ?? store.online?.config ?? { mapId: '', mapName: '', turnSeconds: 0, money: 1000, maxUnits: 50 },
       version: (message.version as number) ?? 0,
     });
+    // lobby join: auto-copy the official map into the player's own maps
+    const mapId = (message.config as OnlineConfig | undefined)?.mapId;
+    if (mapId) useGameStore.getState().copyMapToUser(mapId);
+    applyTimer();
     if (snapshot && phase === 'running') {
       applyOnlineSnapshot(snapshot, []);
       useGameStore.setState({ screen: 'game' });
@@ -412,6 +501,7 @@ function handleServerMessage(message: Record<string, unknown>): void {
     const snapshot = message.snapshot as import('@trs/shared').WireSnapshot;
     applyOnlineSnapshot(snapshot, []);
     setOnline({ status: 'running' });
+    applyTimer();
     useGameStore.setState({ screen: 'game' });
     return;
   }
@@ -420,6 +510,7 @@ function handleServerMessage(message: Record<string, unknown>): void {
     const snapshot = message.snapshot as import('@trs/shared').WireSnapshot;
     const events = (message.events as GameEvent[]) ?? [];
     applyOnlineSnapshot(snapshot, events);
+    applyTimer();
     return;
   }
 
@@ -481,6 +572,22 @@ function applyOnlineSnapshot(wire: import('@trs/shared').WireSnapshot, events: G
       : state.turnFlash,
     victory: finished ? { winnerTeam: engine.winnerTeam, winners: winnerNames } : state.victory,
   }));
+
+  // online: bought units get selected+locked with their move grid
+  const boughtEvent = events.find((event) => event.type === 'unitBought');
+  if (boughtEvent && boughtEvent.type === 'unitBought') {
+    const unit = engine.getUnit(boughtEvent.unit.id);
+    if (unit) {
+      useGameStore.setState({ selectedUnitId: unit.id, lockedUnitId: unit.id, pathPreview: null });
+      useGameStore.getState().updatePreview(unit.x, unit.y);
+    }
+  }
+  // release the lock once the locked unit finished (or died)
+  const locked = useGameStore.getState().lockedUnitId;
+  if (locked !== null) {
+    const lockedUnit = engine.units.find((unit) => unit.id === locked);
+    if (!lockedUnit || lockedUnit.finished) useGameStore.setState({ lockedUnitId: null });
+  }
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -638,6 +745,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       body: JSON.stringify({ uid: localGuestId(), name: get().user?.username }),
     }).then((response) => response.json());
     if (!tokenResult?.token) return { ok: false, error: 'no-token' };
+    const { setup } = get();
     try {
       const response = await fetch(`${get().realtimeUrl()}/lobbies`, {
         method: 'POST',
@@ -647,6 +755,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           name: opts.name,
           mapId: opts.mapId,
           turnSeconds: opts.turnSeconds,
+          money: setup?.money ?? opts.money,
+          maxUnits: setup?.maxUnits ?? opts.maxUnits,
+          victoryMode: setup?.victoryMode ?? 'default',
+          victoryKills: setup?.victoryKills ?? 0,
+          autoTimer: opts.autoTimer ?? false,
         }),
       });
       if (!response.ok) return { ok: false, error: 'create-failed' };
@@ -706,6 +819,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         const s = current();
         if (s) set({ online: { ...s, status: 'error', error: 'connection failed' } });
       };
+      // latency probe for the net indicator
+      if (pingInterval !== null) clearInterval(pingInterval);
+      pingInterval = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'ping', ts: Date.now() }));
+      }, 5000);
       set({ online: { ...session, ws } });
     } catch {
       set({ online: { ...session, status: 'error', error: 'network' } });
@@ -714,6 +832,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   disconnectOnline() {
     const { online } = get();
+    if (pingInterval !== null) {
+      clearInterval(pingInterval);
+      pingInterval = null;
+    }
     if (online?.ws) {
       try {
         online.ws.close();
@@ -721,7 +843,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         // ignore
       }
     }
-    set({ online: null });
+    set({ online: null, onlinePing: null, onlineTimerExpires: null });
   },
 
   sendIntent(kind, params = {}) {
@@ -772,10 +894,192 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ aiBusy: false, aiFocusUnitId: null });
   },
 
+  settings: { ...DEFAULT_SETTINGS },
+  cursorTile: null,
+  inspect: null,
+  lockedUnitId: null,
+  gameMenuOpen: false,
+  saves: [],
+  onlinePing: null,
+  onlineTimerExpires: null,
+
+  setSettings(patch) {
+    const settings = { ...get().settings, ...patch };
+    set({ settings });
+    if (typeof window !== 'undefined') {
+      const key = `trs-settings:${get().user?.username ?? 'guest'}`;
+      localStorage.setItem(key, JSON.stringify(settings));
+    }
+    sound().setSettings({ music: settings.music, sound: settings.sound });
+    const { serverAuth, user } = get();
+    if (serverAuth && user) {
+      void fetch('/api/profile/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings }),
+      }).catch(() => undefined);
+    }
+  },
+
+  setCursorTile(tile) {
+    const current = get().cursorTile;
+    if (current && tile && current.x === tile.x && current.y === tile.y) return;
+    set({ cursorTile: tile });
+  },
+
+  inspectUnit(unitId) {
+    const { engine } = get();
+    if (!engine) return;
+    const unit = engine.getUnit(unitId);
+    if (!unit) return;
+    const move = engine.computeReachable(unitId).reachable;
+    const data = engine.getUnitData(unit.type);
+    const min = data?.minAttackRange ?? 1;
+    const max = data?.maxAttackRange ?? 1;
+    const attack: boolean[][] = Array.from({ length: engine.width }, () => Array.from({ length: engine.height }, () => false));
+    const origins: Array<{ x: number; y: number }> = [{ x: unit.x, y: unit.y }];
+    for (let x = 0; x < engine.width; x += 1) {
+      for (let y = 0; y < engine.height; y += 1) {
+        if (move[x]?.[y] && !engine.unitAt(x, y, unitId)) origins.push({ x, y });
+      }
+    }
+    for (const origin of origins) {
+      for (let x = 0; x < engine.width; x += 1) {
+        for (let y = 0; y < engine.height; y += 1) {
+          if (attack[x][y] || move[x]?.[y]) continue;
+          const distance = Math.abs(origin.x - x) + Math.abs(origin.y - y);
+          if (distance >= min && distance <= max) attack[x][y] = true;
+        }
+      }
+    }
+    set({ inspect: { move, attack }, pathPreview: null });
+  },
+
+  clearInspect() {
+    if (get().inspect) set({ inspect: null });
+  },
+
+  setGameMenuOpen(open) {
+    set({ gameMenuOpen: open });
+  },
+
+  saveGame(name) {
+    const { engine, setup, map, online, saves } = get();
+    if (!engine || !setup || !map || online?.status === 'running') return false;
+    if (engine.status !== 'running') return false;
+    const record: SaveRecord = {
+      id: `save-${Date.now().toString(36)}`,
+      name: (name ?? '').trim() || `Сохранение ${saves.length + 1}`,
+      savedAt: Date.now(),
+      mapId: map.id,
+      mapName: map.name,
+      snapshot: snapshotToWire(engine.getState()),
+      setup: JSON.parse(JSON.stringify(setup)),
+    };
+    const next = [record, ...saves].slice(0, 20);
+    set({ saves: next });
+    if (typeof window !== 'undefined') localStorage.setItem('trs-saves', JSON.stringify(next));
+    return true;
+  },
+
+  loadSave(id) {
+    const { saves, assets } = get();
+    const record = saves.find((entry) => entry.id === id);
+    if (!record || !assets) return;
+    const unitDataByType: Record<number, import('@trs/shared').UnitData> = {};
+    UNIT_NAMES.forEach((name, type) => {
+      const data = assets.unitData.get(name);
+      if (data) unitDataByType[type] = data;
+    });
+    const snapshot = wireToSnapshot(record.snapshot);
+    const engine = GameEngine.fromSnapshot(
+      { ...snapshot, kingKills: snapshot.kingKills ?? Array.from({ length: 6 }, () => 0), victory: snapshot.victory ?? null },
+      { tileset: assets.tileset, unitDataByType },
+    );
+    const map: SkirmishMap = {
+      id: record.mapId,
+      name: record.mapName,
+      width: engine.width,
+      height: engine.height,
+      tiles: engine.tiles,
+      units: [],
+    };
+    const aiFactions = record.setup.slots
+      .filter((slot) => slot.controller === 'ai')
+      .map((slot) => ALL_FACTION_NAMES.indexOf(slot.color as (typeof ALL_FACTION_NAMES)[number]))
+      .filter((faction) => faction >= 0);
+    set({
+      engine,
+      map,
+      setup: record.setup,
+      viewUnits: engine.units.map(toViewUnit),
+      graves: engine.graves.map((grave) => ({ ...grave })),
+      selectedUnitId: null,
+      pathPreview: null,
+      attackMode: false,
+      inspect: null,
+      lockedUnitId: null,
+      victory: null,
+      turnFlash: {
+        faction: engine.currentFaction,
+        label: engine.players.find((player) => player.faction === engine.currentFaction)?.nickname ?? '',
+        id: Date.now(),
+      },
+      gameStartedAt: Date.now(),
+      screen: 'game',
+      aiFactions,
+      aiBusy: false,
+      version: get().version + 1,
+    });
+    get().maybeRunAi();
+  },
+
+  deleteSave(id) {
+    const next = get().saves.filter((entry) => entry.id !== id);
+    set({ saves: next });
+    if (typeof window !== 'undefined') localStorage.setItem('trs-saves', JSON.stringify(next));
+  },
+
+  copyMapToUser(mapId) {
+    const { assets, mapList, campaignList } = get();
+    const source = mapList.find((m) => m.id === mapId) ?? campaignList.find((m) => m.id === mapId);
+    if (!source || !assets) return;
+    // already copied?
+    if (get().userMaps.some((m) => m.id === `user:${mapId}`)) return;
+    const caps = Array.from({ length: source.width * source.height }, () => 0);
+    for (let y = 1; y < source.height; y += 1) {
+      for (let x = 0; x < source.width; x += 1) {
+        const tile = source.tiles[y * source.width + x];
+        const type = tile === 99 ? 9 : tile >= 100 && tile < 112 ? (tile % 2 === 1 ? 9 : 7) : 0;
+        if (type === 9) caps[(y - 1) * source.width + x] = 99;
+      }
+    }
+    const editorState: EditorState = {
+      mapId: `user:${mapId}`,
+      name: `${source.name} (${mapId})`,
+      width: source.width,
+      height: source.height,
+      tiles: Array.from(source.tiles),
+      caps,
+      units: source.units.map((unit) => ({ type: unit.type, faction: unit.faction, x: unit.x, y: unit.y })),
+      selectedFaction: 0,
+      selectedTile: 17,
+      selectedUnitType: 0,
+      brushMode: 'tile',
+    };
+    get().saveUserMapFromEditor(editorState);
+  },
+
   async init() {
     if (typeof window !== 'undefined') {
       const savedLang = localStorage.getItem('trs-lang') as Lang | null;
       if (savedLang === 'ru' || savedLang === 'en') set({ lang: savedLang });
+      try {
+        const raw = localStorage.getItem('trs-saves');
+        if (raw) set({ saves: JSON.parse(raw) as SaveRecord[] });
+      } catch {
+        // ignore broken save storage
+      }
     }
     const assets = await loadAssets();
     let serverAuth = false;
@@ -792,6 +1096,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           user = null;
         }
         cloudMaps = await fetchCloudMaps();
+        if (user) {
+          // merge account settings (server copy wins on individual fields)
+          const profile = await fetch('/api/profile').then((response) => (response.ok ? response.json() : null)).catch(() => null);
+          if (profile?.settings && typeof profile.settings === 'object') {
+            const localKey = `trs-settings:${user.username}`;
+            const local = typeof window !== 'undefined' ? localStorage.getItem(localKey) : null;
+            const localSettings = local ? JSON.parse(local) : {};
+            const merged = { ...DEFAULT_SETTINGS, ...localSettings, ...profile.settings };
+            if (typeof window !== 'undefined') localStorage.setItem(localKey, JSON.stringify(merged));
+          }
+        }
       }
     } catch {
       serverAuth = false;
@@ -807,6 +1122,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         }
       }
     }
+    // per-user settings: device copy merged with the account copy (if any)
+    const settings = loadSettingsFor(user?.username);
+    sound().setSettings({ music: settings.music, sound: settings.sound });
     set({
       assets,
       mapList: assets.getMapList(),
@@ -815,6 +1133,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       cloudMaps,
       serverAuth,
       user,
+      settings,
       screen: user ? 'menu' : 'login',
     });
   },
@@ -843,7 +1162,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const isAdmin = normalized === 'admin' && password === 'QWEzxc123!@#';
     const user: SessionUser = { username: normalized, role: isAdmin ? 'admin' : 'user' };
     if (typeof window !== 'undefined') localStorage.setItem('trs-user', JSON.stringify(user));
-    set({ user, screen: 'menu' });
+    const settings = loadSettingsFor(normalized);
+    sound().setSettings({ music: settings.music, sound: settings.sound });
+    set({ user, screen: 'menu', settings });
     return true;
   },
 
@@ -866,7 +1187,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         username: session.user.name,
         role: session.user.role === 'admin' ? 'admin' : 'user',
       };
-      set({ user, screen: 'menu', cloudMaps: await fetchCloudMaps() });
+      const settings = loadSettingsFor(user.username);
+      sound().setSettings({ music: settings.music, sound: settings.sound });
+      set({ user, screen: 'menu', cloudMaps: await fetchCloudMaps(), settings });
       return { ok: true };
     } catch {
       return { ok: false, error: 'network' };
@@ -892,7 +1215,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   logout() {
     if (typeof window !== 'undefined') localStorage.removeItem('trs-user');
-    set({ user: null, screen: 'login', engine: null, map: null, viewUnits: [], setup: null });
+    // personal settings reset with the session; the next login loads its own copy
+    sound().setSettings({ music: DEFAULT_SETTINGS.music, sound: DEFAULT_SETTINGS.sound });
+    set({ user: null, screen: 'login', engine: null, map: null, viewUnits: [], setup: null, settings: { ...DEFAULT_SETTINGS }, lockedUnitId: null, inspect: null });
   },
 
   async logoutServer() {
@@ -962,13 +1287,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   openSetup(mapId) {
-    const { assets, mapList, campaignList, userMaps } = get();
+    const { assets, mapList, campaignList, userMaps, cloudMaps } = get();
     const map = mapList.find((m) => m.id === mapId)
       ?? campaignList.find((m) => m.id === mapId)
-      ?? userMaps.find((m) => m.id === mapId);
+      ?? userMaps.find((m) => m.id === mapId)
+      ?? cloudMaps.map((entry) => entry.map).find((m): m is SkirmishMap => m !== null && m.id === mapId);
     const slots = defaultSlotsForMap(map, assets);
     set({
-      setup: { mapId, money: 1000, maxUnits: 50, graveLife: 3, maxUnitLevel: 25, slots },
+      setup: { mapId, money: 1000, maxUnits: 50, graveLife: 3, maxUnitLevel: 25, victoryMode: 'default', victoryKills: 1, slots },
       screen: 'setup',
     });
   },
@@ -1050,6 +1376,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           graveTurns: setup.graveLife,
           maxUnitLevel: setup.maxUnitLevel,
           seed: Math.floor(Math.random() * 2 ** 31),
+          victory: { mode: setup.victoryMode, kills: setup.victoryKills },
         },
         tileset: assets.tileset,
         unitDataByType,
@@ -1083,9 +1410,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   selectUnit(unitId) {
-    const { engine } = get();
+    const { engine, lockedUnitId } = get();
     if (!engine) return;
-    set({ selectedUnitId: unitId, attackMode: false, pathPreview: null });
+    // a moved/bought unit stays selected until it finishes its turn
+    if (lockedUnitId !== null && unitId !== lockedUnitId) return;
+    set({ selectedUnitId: unitId, attackMode: false, pathPreview: null, inspect: null });
     if (unitId !== null) get().updatePreview(engine.getUnit(unitId)?.x ?? 0, engine.getUnit(unitId)?.y ?? 0);
     set({ version: get().version + 1 });
   },
@@ -1116,7 +1445,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!engine || selectedUnitId === null) return false;
     if (get().online?.status === 'running') {
       get().sendIntent('move', { unitId: selectedUnitId, x, y });
-      set({ pathPreview: null });
+      set({ pathPreview: null, lockedUnitId: selectedUnitId });
       return true;
     }
     const result = engine.moveUnit(selectedUnitId, x, y);
@@ -1133,7 +1462,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         view.startY = moveEvent.path[0].y;
       }
     }
-    set({ pathPreview: null, version: get().version + 1 });
+    // lock selection: the moved unit must act (attack / wait) before others
+    set({ pathPreview: null, lockedUnitId: selectedUnitId, version: get().version + 1 });
     return true;
   },
 
@@ -1167,13 +1497,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!target) return;
     if (get().online?.status === 'running') {
       get().sendIntent('attack', { unitId: selectedUnitId, targetId: target.id });
-      set({ attackMode: false, selectedUnitId: null, pathPreview: null });
+      set({ attackMode: false, selectedUnitId: null, pathPreview: null, lockedUnitId: null });
       return;
     }
     const result = engine.attack(selectedUnitId, target.id);
     if (!result.ok) return;
     get().syncFromEngine(result.events);
-    set({ attackMode: false, selectedUnitId: null, pathPreview: null, version: get().version + 1 });
+    set({ attackMode: false, selectedUnitId: null, pathPreview: null, lockedUnitId: null, version: get().version + 1 });
   },
 
   doSiege(x, y) {
@@ -1205,6 +1535,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const result = engine.buyUnit(type, x, y);
     if (!result.ok) return false;
     get().syncFromEngine(result.events);
+    // select the fresh unit and show its move grid immediately (locked)
+    const bought = result.events.find((event) => event.type === 'unitBought');
+    if (bought && bought.type === 'unitBought') {
+      const unit = engine.getUnit(bought.unit.id);
+      if (unit) {
+        set({ selectedUnitId: unit.id, lockedUnitId: unit.id, attackMode: false, pathPreview: null });
+        get().updatePreview(unit.x, unit.y);
+      }
+    }
     return true;
   },
 
@@ -1271,13 +1610,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!engine || selectedUnitId === null) return;
     if (get().online?.status === 'running') {
       get().sendIntent('wait', { unitId: selectedUnitId });
-      set({ selectedUnitId: null, pathPreview: null });
+      set({ selectedUnitId: null, pathPreview: null, lockedUnitId: null });
       return;
     }
     const result = engine.waitUnit(selectedUnitId);
     if (!result.ok) return;
     get().syncFromEngine(result.events);
-    set({ selectedUnitId: null, pathPreview: null, version: get().version + 1 });
+    set({ selectedUnitId: null, pathPreview: null, lockedUnitId: null, version: get().version + 1 });
   },
 
   endTurn() {
@@ -1285,7 +1624,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!engine) return;
     if (get().online?.status === 'running') {
       get().sendIntent('endTurn');
-      set({ selectedUnitId: null, pathPreview: null, attackMode: false });
+      set({ selectedUnitId: null, pathPreview: null, attackMode: false, lockedUnitId: null });
       return;
     }
     const result = engine.endTurn();
@@ -1298,6 +1637,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       selectedUnitId: null,
       pathPreview: null,
       attackMode: false,
+      lockedUnitId: null,
       turnFlash: {
         faction: engine.currentFaction,
         label: `${player?.nickname ?? `P${slotIndex + 1}`}`,
@@ -1408,11 +1748,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       victory = { winnerTeam: engine.winnerTeam, winners: winnerNames };
     }
 
+    // release the selection lock once the locked unit finished (or died)
+    const locked = get().lockedUnitId;
+    const lockedUnit = locked !== null ? engine.units.find((unit) => unit.id === locked) : null;
+    const stillLocked = lockedUnit ? !lockedUnit.finished : false;
+
     set({
       viewUnits: merged,
       graves: engine.graves.map((grave) => ({ ...grave })),
       fxQueue: nextFx.slice(-64),
       victory,
+      lockedUnitId: stillLocked ? locked : null,
       version: get().version + 1,
     });
   },

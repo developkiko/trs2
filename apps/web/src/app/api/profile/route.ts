@@ -22,6 +22,7 @@ export async function GET() {
       role: schema.users.role,
       createdAt: schema.users.createdAt,
       telegramId: schema.users.telegramId,
+      settings: schema.users.settings,
     })
     .from(schema.users)
     .where(eq(schema.users.id, session.user.id))
@@ -50,6 +51,7 @@ export async function GET() {
       createdAt: user.createdAt,
       telegram: user.telegramId ? { id: Number(user.telegramId), username: null } : null,
     },
+    settings: user.settings ?? {},
     stats: stats ?? { wins: 0, losses: 0, finished: 0 },
     mapCount: mapCount.length,
   });

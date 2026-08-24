@@ -26,6 +26,8 @@ export const wireSnapshotSchema = z.object({
   graves: z.array(z.object({ x: z.number().int(), y: z.number().int(), turnsLeft: z.number().int() })),
   gold: z.array(z.number()),
   kingDeaths: z.array(z.number()),
+  kingKills: z.array(z.number()).optional(),
+  victory: z.object({ mode: z.enum(['default', 'kings', 'castles', 'both']), kills: z.number().int() }).nullable().optional(),
   players: z.array(z.object({ faction: z.number().int(), team: z.number().int(), nickname: z.string().optional() })),
   turnOrder: z.array(z.number().int()),
   currentFaction: z.number().int(),
@@ -49,6 +51,7 @@ export const clientMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('takeSeat'), faction: z.number().int().optional() }),
   z.object({ t: z.literal('start') }),
   z.object({ t: z.literal('chat'), text: z.string().min(1).max(300) }),
+  z.object({ t: z.literal('ping'), ts: z.number().optional() }),
   z.object({
     t: z.literal('intent'),
     kind: z.enum(['move', 'attack', 'siege', 'buy', 'capture', 'repairRuin', 'healAlly', 'repairSelf', 'raiseSkeleton', 'wait', 'endTurn']),
@@ -78,9 +81,13 @@ export const serverMessageSchema = z.discriminatedUnion('t', [
       turnSeconds: z.number().int(),
       money: z.number().int(),
       maxUnits: z.number().int(),
+      victoryMode: z.enum(['default', 'kings', 'castles', 'both']).optional(),
+      victoryKills: z.number().int().optional(),
+      autoTimer: z.boolean().optional(),
     }),
     snapshot: wireSnapshotSchema.nullable(),
     version: z.number().int(),
+    timer: z.object({ enabled: z.boolean(), expiresAt: z.number() }).optional(),
   }),
   z.object({
     t: z.literal('lobbyState'),
@@ -91,6 +98,9 @@ export const serverMessageSchema = z.discriminatedUnion('t', [
       turnSeconds: z.number().int(),
       money: z.number().int(),
       maxUnits: z.number().int(),
+      victoryMode: z.enum(['default', 'kings', 'castles', 'both']).optional(),
+      victoryKills: z.number().int().optional(),
+      autoTimer: z.boolean().optional(),
     }),
   }),
   z.object({
@@ -103,7 +113,9 @@ export const serverMessageSchema = z.discriminatedUnion('t', [
     events: z.array(wireEventSchema),
     snapshot: wireSnapshotSchema,
     version: z.number().int(),
+    timer: z.object({ enabled: z.boolean(), expiresAt: z.number() }).optional(),
   }),
+  z.object({ t: z.literal('pong'), ts: z.number().optional() }),
   z.object({ t: z.literal('error'), code: z.string() }),
   z.object({ t: z.literal('chat'), from: z.string(), text: z.string() }),
   z.object({ t: z.literal('finished'), winnerTeam: z.number().int().nullable(), winnerFactions: z.array(z.number().int()) }),
@@ -136,6 +148,8 @@ export function snapshotToWire(snapshot: {
   graves: unknown[];
   gold: number[];
   kingDeaths: number[];
+  kingKills?: number[];
+  victory?: { mode: 'default' | 'kings' | 'castles' | 'both'; kills: number } | null;
   players: Array<{ faction: number; team: number; nickname?: string }>;
   turnOrder: number[];
   currentFaction: number;
@@ -160,6 +174,8 @@ export function snapshotToWire(snapshot: {
     graves: snapshot.graves as WireSnapshot['graves'],
     gold: snapshot.gold,
     kingDeaths: snapshot.kingDeaths,
+    kingKills: snapshot.kingKills,
+    victory: snapshot.victory ?? null,
     players: snapshot.players,
     turnOrder: snapshot.turnOrder,
     currentFaction: snapshot.currentFaction,
@@ -180,6 +196,8 @@ export function wireToSnapshot(wire: WireSnapshot): {
   graves: WireSnapshot['graves'];
   gold: number[];
   kingDeaths: number[];
+  kingKills?: number[];
+  victory?: WireSnapshot['victory'];
   players: WireSnapshot['players'];
   turnOrder: number[];
   currentFaction: number;

@@ -175,6 +175,7 @@ export default function EditorScreen() {
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (readOnly) return;
     const tile = tileFromPointer(event);
     if (!tile) return;
     try {
@@ -222,10 +223,24 @@ export default function EditorScreen() {
   };
 
   const save = () => {
+    if (readOnly) return;
     const state = normalizedSave();
     const id = saveUserMap(state);
     useEditorStore.setState({ editor: { ...state, mapId: id } });
     setSavedNote(lang === 'ru' ? 'Сохранено ✓' : 'Saved ✓');
+    setTimeout(() => setSavedNote(''), 1600);
+  };
+
+  const cloneMap = () => {
+    const state = normalizedSave();
+    const clone: typeof state = {
+      ...state,
+      mapId: 'new',
+      name: `${state.name}${lang === 'ru' ? ' (копия)' : ' (copy)'}`,
+    };
+    const id = saveUserMap(clone);
+    useEditorStore.setState({ editor: { ...clone, mapId: id } });
+    setSavedNote(lang === 'ru' ? 'Склонировано ✓' : 'Cloned ✓');
     setTimeout(() => setSavedNote(''), 1600);
   };
 
@@ -247,6 +262,8 @@ export default function EditorScreen() {
   };
 
   const factions = ['blue', 'red', 'green', 'black', 'yellow', 'violet'];
+  const isAdmin = user?.role === 'admin';
+  const readOnly = editor.mapId.startsWith('official:') && !isAdmin;
 
   return (
     <main className="menuShell wide editorShell">
@@ -339,8 +356,14 @@ export default function EditorScreen() {
         </div>
 
         <div className="editorFooter">
+          {readOnly && (
+            <span className="editorStatus bad" title="">
+              {lang === 'ru' ? '🔒 официальная карта — редактирование только для админа; клонируй свою копию' : '🔒 official map — admin-editable only; clone your own copy'}
+            </span>
+          )}
           <button className="menuButton compact" onClick={() => { openNew(); }}>{tr(lang, 'create')}</button>
-          <button className="menuButton compact" onClick={save} disabled={!dirty && editor.mapId !== 'new'}>{tr(lang, 'save')}</button>
+          <button className="menuButton compact" onClick={save} disabled={readOnly || (!dirty && editor.mapId !== 'new')}>{tr(lang, 'save')}</button>
+          <button className="menuButton compact" onClick={cloneMap} title={lang === 'ru' ? 'Клонировать в мои карты' : 'Clone into my maps'}>⧉</button>
           {serverAuth && user && (
             <button className="menuButton compact" onClick={saveCloud} disabled={!validation.playable}>☁</button>
           )}

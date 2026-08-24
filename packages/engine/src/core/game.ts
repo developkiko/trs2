@@ -54,6 +54,8 @@ export class GameEngine {
   graves: Grave[] = [];
   gold: number[] = Array.from({ length: 6 }, () => 0);
   kingDeaths: number[] = Array.from({ length: 6 }, () => 0);
+  kingKills: number[] = Array.from({ length: 6 }, () => 0);
+  victory: import('./types').VictoryConfig;
   players: PlayerSetup[];
   turnOrder: number[];
   currentFaction: number;
@@ -64,7 +66,7 @@ export class GameEngine {
 
   private readonly tileset: EngineOptions['tileset'];
   private readonly unitDataByType: Record<number, UnitData>;
-  private readonly rules: Required<Omit<EngineSetup, 'players' | 'rawFactionMap' | 'closedRawFactions'>>;
+  private readonly rules: Required<Omit<EngineSetup, 'players' | 'rawFactionMap' | 'closedRawFactions' | 'victory'>>;
   private readonly rng: Rng;
   private nextUnitId = 1;
 
@@ -81,6 +83,7 @@ export class GameEngine {
       seed: setup.seed ?? 1,
     };
     this.rng = new Rng(this.rules.seed);
+    this.victory = setup.victory ?? { mode: 'default', kills: 0 };
 
     this.players = setup.players.map((player) => ({ ...player }));
     const teams = new Set(this.players.map((player) => player.team));
@@ -135,6 +138,8 @@ export class GameEngine {
       graves: this.graves.map((grave) => ({ ...grave })),
       gold: [...this.gold],
       kingDeaths: [...this.kingDeaths],
+      kingKills: [...this.kingKills],
+      victory: this.victory,
       players: this.players.map((player) => ({ ...player })),
       turnOrder: [...this.turnOrder],
       currentFaction: this.currentFaction,
@@ -175,6 +180,8 @@ export class GameEngine {
     this.graves = snapshot.graves.map((grave) => ({ ...grave }));
     this.gold = [...snapshot.gold];
     this.kingDeaths = [...snapshot.kingDeaths];
+    this.kingKills = [...(snapshot.kingKills ?? Array.from({ length: 6 }, () => 0))];
+    if (snapshot.victory) this.victory = snapshot.victory;
     this.players = snapshot.players.map((player) => ({ ...player }));
     this.turnOrder = [...snapshot.turnOrder];
     this.currentFaction = snapshot.currentFaction;
@@ -352,6 +359,30 @@ export class GameEngine {
 
   countUnits(faction: number): number {
     return this.units.filter((unit) => unit.faction === faction && unit.type !== UNIT_TYPE.SKELETON && unit.type !== UNIT_TYPE.CRYSTALL).length;
+  }
+
+  /** Whether the faction could still buy at least one unit (auto-turn-end check). */
+  canBuyAny(faction: number): boolean {
+    if (this.status !== 'running') return false;
+    let castle: { x: number; y: number } | null = null;
+    for (let y = 0; y < this.height && !castle; y += 1) {
+      for (let x = 0; x < this.width && !castle; x += 1) {
+        const tile = this.tiles[y * this.width + x];
+        if (this.getTileType(tile) === 9 && getBuildingOwner(tile) === faction + 1) castle = { x, y };
+      }
+    }
+    if (!castle) return false;
+    const kingAlive = this.units.some((unit) => unit.faction === faction && unit.type === UNIT_TYPE.KING);
+    for (let type = 0; type <= 9; type += 1) {
+      const data = this.getUnitData(type);
+      if (!data || data.cost <= 0) continue;
+      if (type === UNIT_TYPE.KING && kingAlive) continue;
+      if (type === UNIT_TYPE.KING && this.getUnitCost(type, faction) >= 1000) continue;
+      if (type !== UNIT_TYPE.KING && this.countUnits(faction) >= this.rules.maxUnits) continue;
+      if (this.gold[faction] < this.getUnitCost(type, faction)) continue;
+      if (this.findBuyPlacement(type, castle.x, castle.y)) return true;
+    }
+    return false;
   }
 
   getIncome(faction: number): number {
@@ -780,7 +811,7 @@ export class GameEngine {
       if (target.hp <= 0) {
         killed = true;
         events.push({ type: 'strike', attackerId: attacker.id, defenderId: target.id, damage, dodged, defenderHp: 0, killed, poisoned });
-        this.killUnit(target, events);
+        this.killUnit(target, events, attacker.faction);
         if (!this.hasAbility(target.type, ABILITY.UNDEAD)) this.awardKillExp(attacker, target, events);
         return;
       }
@@ -789,13 +820,16 @@ export class GameEngine {
     events.push({ type: 'strike', attackerId: attacker.id, defenderId: target.id, damage, dodged, defenderHp: Math.max(0, target.hp), killed, poisoned });
   }
 
-  private killUnit(unit: EngineUnit, events: GameEvent[]): void {
+  private killUnit(unit: EngineUnit, events: GameEvent[], killerFaction?: number): void {
     const snapshot: EngineUnit = { ...unit };
     this.units = this.units.filter((candidate) => candidate.id !== unit.id);
     events.push({ type: 'unitDied', unit: snapshot });
 
     if (this.hasAbility(unit.type, ABILITY.KING)) {
       this.kingDeaths[unit.faction] = (this.kingDeaths[unit.faction] ?? 0) + 1;
+      if (killerFaction !== undefined && killerFaction !== unit.faction) {
+        this.kingKills[killerFaction] = (this.kingKills[killerFaction] ?? 0) + 1;
+      }
       events.push({ type: 'kingDied', faction: unit.faction, rebuyCost: this.getUnitCost(UNIT_TYPE.KING, unit.faction) });
       return;
     }
@@ -968,14 +1002,56 @@ export class GameEngine {
 
   private checkVictory(events: GameEvent[]): void {
     if (this.status === 'finished') return;
+    const teamOf = (faction: number) => this.players.find((player) => player.faction === faction)?.team ?? 0;
+
+    if (this.victory.mode === 'kings' || this.victory.mode === 'both') {
+      const need = this.victory.kills;
+      if (need > 0) {
+        const teamKills = new Map<number, number>();
+        for (let faction = 0; faction < this.kingKills.length; faction += 1) {
+          const team = teamOf(faction);
+          teamKills.set(team, (teamKills.get(team) ?? 0) + (this.kingKills[faction] ?? 0));
+        }
+        for (const [team, kills] of teamKills) {
+          if (kills >= need && team !== teamOf(-1)) {
+            this.finishByTeam(team, events);
+            return;
+          }
+        }
+      }
+    }
+
+    if (this.victory.mode === 'castles' || this.victory.mode === 'both') {
+      // win = the only team that still owns at least one castle (enemy
+      // castles all captured/razed). Neutral castles never count.
+      const ownerTeams = new Set<number>();
+      for (let i = 0; i < this.tiles.length; i += 1) {
+        if (this.getTileType(this.tiles[i]) !== 9) continue;
+        const owner = getBuildingOwner(this.tiles[i]);
+        if (owner > 0) ownerTeams.add(teamOf(owner - 1));
+      }
+      if (ownerTeams.size === 1) {
+        this.finishByTeam([...ownerTeams][0], events);
+        return;
+      }
+    }
+
+    // classic elimination (default mode, or the fallback for kings/castles)
     const alive = this.turnOrder.filter((faction) => this.isAliveForVictory(faction));
     if (alive.length === 0) return; // nobody qualifies (e.g. kingless armies): keep running
-    const teams = new Set(alive.map((faction) => this.players.find((player) => player.faction === faction)?.team ?? 0));
+    const teams = new Set(alive.map((faction) => teamOf(faction)));
     if (teams.size > 1) return;
     this.status = 'finished';
-    this.winnerTeam = alive.length > 0 ? [...teams][0] : null;
+    this.winnerTeam = [...teams][0];
     this.winnerFactions = alive;
     events.push({ type: 'matchFinished', winnerTeam: this.winnerTeam, winnerFactions: alive });
+  }
+
+  private finishByTeam(team: number, events: GameEvent[]): void {
+    this.status = 'finished';
+    this.winnerTeam = team;
+    this.winnerFactions = this.players.filter((player) => player.team === team).map((player) => player.faction);
+    events.push({ type: 'matchFinished', winnerTeam: team, winnerFactions: this.winnerFactions });
   }
 
   private finishMatch(events: GameEvent[]): void {

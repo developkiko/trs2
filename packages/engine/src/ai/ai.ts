@@ -292,3 +292,18 @@ export function planAiTurn(realEngine: GameEngine, faction: number, rng: Rng): A
 
   return steps;
 }
+
+/**
+ * Plan exactly ONE unit action (next by J2ME priority) — used by the server
+ * per-unit turn timer to auto-finish units one at a time.
+ */
+export function planSingleUnitStep(realEngine: GameEngine, faction: number, rng: Rng): AiStep | null {
+  const engine = realEngine.clone();
+  const order = engine.units
+    .filter((unit) => unit.faction === faction && !unit.finished && unit.type !== 11)
+    .sort((a, b) => TYPE_PRIORITY[a.type] - TYPE_PRIORITY[b.type] || a.hp - b.hp);
+  const unit = order[0];
+  if (!unit) return null;
+  const step = planUnitAction(engine, unit, faction);
+  return step && step.length > 0 ? step : null;
+}

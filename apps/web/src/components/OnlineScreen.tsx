@@ -2,7 +2,28 @@
 
 import { useEffect, useState } from 'react';
 import type { LobbyEntry } from '@trs/shared';
-import { tr, useGameStore } from '@/lib/gameStore';
+import Toggle from '@/components/ui/Toggle';
+import { tr, useGameStore, type OnlinePlayer, type VictoryMode } from '@/lib/gameStore';
+
+function PlayerChipModal({ player, host, onClose }: { player: OnlinePlayer; host: boolean; onClose: () => void }) {
+  const lang = useGameStore((state) => state.lang);
+  const ru = lang === 'ru';
+  const color = ['blue', 'red', 'green', 'black', 'yellow', 'violet'][player.faction] ?? 'blue';
+  return (
+    <div className="modalBackdrop" onClick={onClose}>
+      <div className="panel profileChipPanel" onClick={(event) => event.stopPropagation()}>
+        <h2 className="panelTitle">
+          <span className={`playerSquare ${color}`} /> {player.name}{host ? ' 👑' : ''}
+        </h2>
+        <div className="settingsRow"><span>{ru ? 'Роль' : 'Role'}</span><span>{player.faction >= 0 ? (ru ? 'Игрок' : 'Player') : (ru ? 'Зритель' : 'Spectator')}</span></div>
+        <div className="settingsRow"><span>{ru ? 'Статус' : 'Status'}</span><span>{player.ready ? (ru ? 'Готов' : 'Ready') : '…'}</span></div>
+        <div className="modalControls">
+          <button className="menuButton secondary" onClick={onClose}>{tr(lang, 'close')}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function OnlineScreen() {
   const lang = useGameStore((state) => state.lang);
@@ -14,12 +35,16 @@ export default function OnlineScreen() {
   const disconnectOnline = useGameStore((state) => state.disconnectOnline);
   const setScreen = useGameStore((state) => state.setScreen);
   const realtimeUrl = useGameStore((state) => state.realtimeUrl);
+  const updateSetup = useGameStore((state) => state.updateSetup);
+  const setup = useGameStore((state) => state.setup);
 
   const [lobbies, setLobbies] = useState<LobbyEntry[]>([]);
   const [mapId, setMapId] = useState('s0');
   const [name, setName] = useState('');
   const [turnSeconds, setTurnSeconds] = useState(120);
+  const [autoTimer, setAutoTimer] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [profileOf, setProfileOf] = useState<OnlinePlayer | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,7 +54,7 @@ export default function OnlineScreen() {
         const data = await response.json();
         if (!cancelled && Array.isArray(data)) setLobbies(data as LobbyEntry[]);
       } catch {
-        if (!cancelled) setLobbies((current) => current);
+        // keep the previous list on network hiccups
       }
     };
     void poll();
@@ -40,41 +65,53 @@ export default function OnlineScreen() {
     };
   }, [realtimeUrl, online?.status]);
 
-  // in-room view
+  const ru = lang === 'ru';
+
+  // ------------------------------------------------------------- in-room
   if (online) {
-    const isHost = online.players.find((player) => player.uid === online.hostUid);
+    const iAmHost = online.uid === online.hostUid;
     const seated = online.players.filter((player) => player.faction >= 0);
-    const canStart = isHost && seated.length >= 2 && online.status === 'lobby';
+    const canStart = iAmHost && seated.length >= 2 && online.status === 'lobby';
+    const cfg = online.config;
+    const victoryText = cfg.victoryMode === 'kings' || cfg.victoryMode === 'both'
+      ? `${ru ? 'Убить героя' : 'Kill hero'} ×${cfg.victoryKills ?? 0}${(cfg.victoryKills ?? 0) === 0 ? (ru ? ' (∞)' : ' (∞)') : ''}${cfg.victoryMode === 'both' ? ` + ${ru ? 'замки' : 'castles'}` : ''}`
+      : cfg.victoryMode === 'castles' ? (ru ? 'Захват всех замков' : 'Capture all castles') : (ru ? 'Классика' : 'Classic');
     return (
       <main className="menuShell">
+        {profileOf && <PlayerChipModal player={profileOf} host={profileOf.uid === online.hostUid} onClose={() => setProfileOf(null)} />}
         <div className="panel menuPanel onlineRoom">
           <h1 className="panelTitle">{tr(lang, 'lobby')}</h1>
-          <div className="settingsRow"><span>{tr(lang, 'map')}</span><span>{online.config.mapName}</span></div>
-          {online.config.turnSeconds > 0 && (
-            <div className="settingsRow"><span>{tr(lang, 'turnTime')}</span><span>{online.config.turnSeconds}s</span></div>
-          )}
+          <div className="settingsRow"><span>{tr(lang, 'map')}</span><span>{cfg.mapName}</span></div>
+          <div className="settingsRow"><span>{tr(lang, 'startingMoney')}</span><span>🪙 {cfg.money}</span></div>
+          <div className="settingsRow"><span>{tr(lang, 'maxUnits')}</span><span>{cfg.maxUnits}</span></div>
+          <div className="settingsRow"><span>{ru ? 'Условия победы' : 'Victory'}</span><span>{victoryText}</span></div>
+          <div className="settingsRow">
+            <span>{tr(lang, 'turnTime')}</span>
+            <span>{cfg.turnSeconds > 0 ? `${cfg.turnSeconds}s${cfg.autoTimer ? (ru ? ' · авто' : ' · auto') : ''}` : (ru ? 'без таймера' : 'no timer')}</span>
+          </div>
           <div className="roomPlayers">
             {seated.length === 0 && <div className="dim">…</div>}
             {seated.map((player) => (
-              <div key={player.uid} className={`roomPlayer ${['blue', 'red'][player.faction] ?? ''}`}>
+              <button key={player.uid} className="roomPlayer linkLike" onClick={() => setProfileOf(player)}>
                 <span className={`playerSquare ${['blue', 'red', 'green', 'black', 'yellow', 'violet'][player.faction] ?? 'blue'}`} />
-                <span>{player.name}{player.uid === online.hostUid ? ' 👑' : ''}</span>
-              </div>
+                <span className="roomPlayerName">{player.name}{player.uid === online.hostUid ? ' 👑' : ''}</span>
+              </button>
             ))}
           </div>
           {online.status === 'connecting' && <div className="dim">{tr(lang, 'loading')}</div>}
           {online.status === 'error' && <div className="loginError">{online.error}</div>}
           {online.error && online.status !== 'error' && <div className="loginError dim">{online.error}</div>}
           {canStart && (
-            <button
-              className="menuButton"
-              onClick={() => online.ws?.send(JSON.stringify({ t: 'start' }))}
-            >
+            <button className="menuButton" onClick={() => online.ws?.send(JSON.stringify({ t: 'start' }))}>
               {tr(lang, 'start')}
             </button>
           )}
           {online.status === 'lobby' && !canStart && (
-            <div className="dim">{lang === 'ru' ? 'Ожидание игроков…' : 'Waiting for players…'}</div>
+            <div className="dim">
+              {iAmHost
+                ? (ru ? `Ждём игроков (${seated.length}/2)…` : `Waiting for players (${seated.length}/2)…`)
+                : (ru ? 'Ожидание хоста…' : 'Waiting for the host…')}
+            </div>
           )}
           <button className="menuButton secondary" onClick={() => { disconnectOnline(); setScreen('menu'); }}>
             {tr(lang, 'back')}
@@ -84,18 +121,30 @@ export default function OnlineScreen() {
     );
   }
 
+  // ------------------------------------------------------------- browser
   const create = async () => {
     setBusy(true);
+    if (setup) {
+      updateSetup({}); // ensure setup exists for money/maxUnits/victory passthrough
+    }
     const result = await createOnlineLobby({
       name: name.trim() || `${user?.username ?? 'Host'} [${mapId}]`,
       mapId,
       turnSeconds,
+      autoTimer,
     });
     setBusy(false);
     if (result.ok && result.id) {
       await connectOnline(result.id);
     }
   };
+
+  const victoryOptions: Array<{ value: VictoryMode; label: string }> = [
+    { value: 'default', label: ru ? 'Классика' : 'Classic' },
+    { value: 'kings', label: ru ? 'Убить героя' : 'Kill hero' },
+    { value: 'castles', label: ru ? 'Захват замков' : 'Castles' },
+    { value: 'both', label: ru ? 'Оба' : 'Both' },
+  ];
 
   return (
     <main className="menuShell wide">
@@ -105,7 +154,7 @@ export default function OnlineScreen() {
         <section className="setupParams">
           <label className="fieldLabel">
             {tr(lang, 'mapName')}
-            <input className="fieldInput" value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={lang === 'ru' ? 'Название комнаты' : 'Room name'} />
+            <input className="fieldInput" value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={ru ? 'Название комнаты' : 'Room name'} />
           </label>
           <label className="fieldLabel">
             {tr(lang, 'map')}
@@ -115,14 +164,70 @@ export default function OnlineScreen() {
               ))}
             </select>
           </label>
+          {setup && (
+            <>
+              <label className="fieldLabel">
+                {tr(lang, 'startingMoney')}
+                <input
+                  className="fieldInput"
+                  type="number"
+                  min={100}
+                  max={200000}
+                  step={100}
+                  value={setup.money}
+                  onChange={(event) => updateSetup({ money: Math.max(100, Math.min(200000, Number(event.target.value) || 100)) })}
+                />
+              </label>
+              <label className="fieldLabel">
+                {tr(lang, 'maxUnits')}
+                <input
+                  className="fieldInput"
+                  type="number"
+                  min={5}
+                  max={200}
+                  value={setup.maxUnits}
+                  onChange={(event) => updateSetup({ maxUnits: Math.max(5, Math.min(200, Number(event.target.value) || 5)) })}
+                />
+              </label>
+              <label className="fieldLabel">
+                {ru ? 'Условия победы' : 'Victory'}
+                <span className="victoryControls">
+                  <select
+                    className="fieldInput victorySelect"
+                    value={setup.victoryMode}
+                    onChange={(event) => updateSetup({ victoryMode: event.target.value as VictoryMode })}
+                  >
+                    {victoryOptions.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                  <input
+                    className="fieldInput victoryKills"
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={setup.victoryKills}
+                    disabled={setup.victoryMode !== 'kings' && setup.victoryMode !== 'both'}
+                    onChange={(event) => updateSetup({ victoryKills: Math.max(0, Math.min(30, Math.round(Number(event.target.value) || 0))) })}
+                  />
+                </span>
+              </label>
+            </>
+          )}
           <label className="fieldLabel">
             {tr(lang, 'turnTime')}
             <select className="fieldInput" value={turnSeconds} onChange={(event) => setTurnSeconds(Number(event.target.value))}>
               {[0, 60, 120, 180, 300].map((seconds) => (
-                <option key={seconds} value={seconds}>{seconds === 0 ? (lang === 'ru' ? 'без таймера' : 'no timer') : `${seconds}s`}</option>
+                <option key={seconds} value={seconds}>{seconds === 0 ? (ru ? 'без таймера' : 'no timer') : `${seconds}s`}</option>
               ))}
             </select>
           </label>
+          <div className="settingsRow">
+            <span title={ru ? 'По истечении таймера юнит завершает ход сам (атака по ближайшей цели, если возможна); когда все походили и купить нечего — ход завершается' : 'On timeout the unit finishes itself (auto-attacks nearest valid target); when all units acted and nothing to buy — the turn ends'}>
+              {ru ? 'Авто-ход по таймауту' : 'Auto-play on timeout'}
+            </span>
+            <Toggle checked={autoTimer} onChange={setAutoTimer} />
+          </div>
           <button className="menuButton" disabled={busy} onClick={create}>
             {busy ? '…' : tr(lang, 'createLobby')}
           </button>
@@ -130,7 +235,7 @@ export default function OnlineScreen() {
 
         <h3 className="onlineListTitle">{tr(lang, 'onlineLobbies')}</h3>
         <div className="lobbyList">
-          {lobbies.length === 0 && <div className="dim">{lang === 'ru' ? 'Пока пусто — создай комнату первым' : 'Empty — create the first room'}</div>}
+          {lobbies.length === 0 && <div className="dim">{ru ? 'Пока пусто — создай комнату первым' : 'Empty — create the first room'}</div>}
           {lobbies.map((lobby) => (
             <div key={lobby.id} className="lobbyRow">
               <span className="lobbyName">{lobby.name}</span>

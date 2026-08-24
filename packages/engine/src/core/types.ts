@@ -31,6 +31,13 @@ export interface PlayerSetup {
   nickname?: string;
 }
 
+export interface VictoryConfig {
+  /** 'default' = classic elimination (kill all kings & castles). */
+  mode: 'default' | 'kings' | 'castles' | 'both';
+  /** King kills needed (kings/both modes). 0 = unlimited. */
+  kills: number;
+}
+
 export interface EngineSetup {
   /** Active players; array order defines turn order. */
   players: PlayerSetup[];
@@ -44,6 +51,7 @@ export interface EngineSetup {
   maxGraves?: number;
   maxUnitLevel?: number;
   seed?: number;
+  victory?: VictoryConfig;
 }
 
 export interface EngineDeps {
@@ -95,6 +103,9 @@ export interface PublicState {
   graves: Grave[];
   gold: number[];
   kingDeaths: number[];
+  /** enemy king kills credited to each faction (victory: kings/both) */
+  kingKills: number[];
+  victory: VictoryConfig | null;
   players: PlayerSetup[];
   turnOrder: number[];
   currentFaction: number;

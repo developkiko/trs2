@@ -1326,6 +1326,295 @@ input {
   color: #8fdc8f;
 }
 
+/* ---------------------------------------------------------------- toggle */
+
+.toggle {
+  width: 42px;
+  height: 24px;
+  border-radius: 12px;
+  border: 1px solid var(--gold);
+  background: #14100b;
+  position: relative;
+  transition: background 0.15s, border-color 0.15s;
+  flex-shrink: 0;
+}
+
+.toggle.on {
+  background: linear-gradient(#6a5220, #3d3018);
+  border-color: var(--gold-bright);
+}
+
+.toggle.disabled {
+  opacity: 0.45;
+}
+
+.toggleKnob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--parchment-dim);
+  transition: transform 0.15s, background 0.15s;
+}
+
+.toggle.on .toggleKnob {
+  transform: translateX(18px);
+  background: var(--gold-bright);
+}
+
+.colorInput {
+  width: 34px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--gold);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.settingsHint {
+  font-size: 11px;
+  padding-top: 6px;
+}
+
+/* ---------------------------------------------------------------- game menu modal */
+
+.gameMenuBackdrop {
+  z-index: 36;
+}
+
+.gameMenuPanel {
+  width: 380px;
+  max-width: 94vw;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 92vh;
+  overflow: auto;
+}
+
+.gameMenuNote {
+  color: #8fdc8f;
+  text-align: center;
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- hud chips */
+
+.timerChip {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #ffd85a;
+  border: 1px solid rgba(255, 216, 90, 0.45);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+
+.timerChip.urgent {
+  color: #ff8873;
+  border-color: rgba(255, 100, 70, 0.6);
+  animation: pulse 0.8s ease-in-out infinite;
+}
+
+.netChip {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 6px;
+  padding: 3px 8px;
+  border: 1px solid rgba(210, 180, 110, 0.4);
+}
+
+.netGood { color: #8fdc8f; border-color: rgba(120, 200, 120, 0.45); }
+.netMid { color: #ffd85a; border-color: rgba(255, 216, 90, 0.45); }
+.netBad { color: #ff8873; border-color: rgba(255, 100, 70, 0.55); }
+
+/* ---------------------------------------------------------------- panel rework */
+
+.endTurnBtn {
+  min-width: 108px;
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  background: linear-gradient(#5a4329, #2c2117);
+  font-size: 26px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.endTurnBtn:hover {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 14px rgba(255, 215, 0, 0.2);
+}
+
+.miniMapCanvas {
+  image-rendering: pixelated;
+  border: 1px solid rgba(210, 180, 110, 0.45);
+  border-radius: 6px;
+  height: 100%;
+  max-height: 100%;
+  width: auto;
+  align-self: stretch;
+  object-fit: contain;
+  cursor: pointer;
+}
+
+.sideSection {
+  align-self: stretch;
+}
+
+.infoBlock {
+  min-width: 158px;
+}
+
+.infoBar.playerTinted .infoChip {
+  color: rgb(var(--turn-color));
+}
+
+.infoBar.playerTinted .infoChip.dim {
+  color: rgb(var(--turn-color));
+  opacity: 0.62;
+}
+
+.infoSprite {
+  --u: 24px;
+  flex-shrink: 0;
+}
+
+.infoRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------------------------------------------------------------- victory + saves + preview */
+
+.victoryRow {
+  margin: 4px 0 10px;
+}
+
+.victoryLabel {
+  max-width: 460px;
+}
+
+.victoryControls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.victorySelect {
+  flex: 1;
+  min-width: 0;
+}
+
+.victoryKills {
+  width: 64px;
+  text-align: center;
+}
+
+.saveList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow: auto;
+}
+
+.saveCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.saveLoad {
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid rgba(210, 180, 110, 0.35);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.saveLoad:hover {
+  border-color: var(--gold-bright);
+}
+
+.saveName {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saveDate {
+  font-size: 11px;
+  color: var(--parchment-dim);
+}
+
+.saveDelete {
+  width: 32px;
+  border: 1px solid rgba(200, 90, 70, 0.5);
+  border-radius: 8px;
+  color: #ff9d8d;
+  font-size: 13px;
+}
+
+.mapRow.cloudMap {
+  border-style: dotted;
+  color: var(--gold-bright);
+}
+
+.previewHost {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+  background: #090a08;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+
+.previewCanvas {
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.previewHint {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  font-size: 10px;
+  color: rgba(207, 190, 160, 0.45);
+  pointer-events: none;
+}
+
+.roomPlayer.linkLike {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.roomPlayer.linkLike:hover {
+  border-color: var(--gold-bright);
+}
+
+.roomPlayerName {
+  font-weight: 600;
+  text-decoration: underline dotted rgba(210, 180, 110, 0.5);
+}
+
+.profileChipPanel {
+  width: 320px;
+}
+
 /* ---------------------------------------------------------------- responsive */
 
 @media (max-width: 720px) {

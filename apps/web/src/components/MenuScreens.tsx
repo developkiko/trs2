@@ -1,45 +1,19 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import SettingsPanel from '@/components/SettingsPanel';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { sound } from '@/lib/sound';
 
 export function SettingsScreen() {
   const lang = useGameStore((state) => state.lang);
   const setScreen = useGameStore((state) => state.setScreen);
-  const [audio, setAudio] = useState(() => sound().getSettings());
-
-  useEffect(() => {
-    setAudio(sound().getSettings());
-  }, []);
-
-  const toggle = (key: 'music' | 'sound') => {
-    const next = { ...audio, [key]: !audio[key] };
-    setAudio(next);
-    sound().setSettings({ [key]: next[key] });
-    if (key === 'sound' && next.sound) sound().playSfx('turn');
-  };
 
   return (
     <main className="menuShell">
       <div className="panel menuPanel">
         <h1 className="panelTitle">{tr(lang, 'settings')}</h1>
-        <div className="settingsRow">
-          <span>{tr(lang, 'music')}</span>
-          <button className={`segBtn${audio.music ? ' on' : ''}`} onClick={() => toggle('music')}>
-            {audio.music ? tr(lang, 'on') : tr(lang, 'off')}
-          </button>
-        </div>
-        <div className="settingsRow">
-          <span>{tr(lang, 'sound')}</span>
-          <button className={`segBtn${audio.sound ? ' on' : ''}`} onClick={() => toggle('sound')}>
-            {audio.sound ? tr(lang, 'on') : tr(lang, 'off')}
-          </button>
-        </div>
-        <div className="settingsRow">
-          <span>{tr(lang, 'background')}</span>
-          <span className="dim">{tr(lang, 'snow')}</span>
-        </div>
+        <SettingsPanel compact />
         <button className="menuButton secondary" onClick={() => setScreen('menu')}>{tr(lang, 'back')}</button>
       </div>
     </main>
