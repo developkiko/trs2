@@ -34,6 +34,7 @@ export const SKIRMISH_MAP_IDS = [
   's9',
   's10',
   's11',
+  's12',
 ];
 
 export const CAMPAIGN_MAP_IDS = [
@@ -83,6 +84,7 @@ export const SKIRMISH_NAMES = [
   'Morningstar',
   'The Crucible',
   'Shadowlands',
+  'Move Lab',
 ];
 
 export const CAMPAIGN_NAMES = [

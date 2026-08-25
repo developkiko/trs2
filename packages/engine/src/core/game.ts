@@ -17,7 +17,7 @@ import {
   type ReachableResult,
 } from './types';
 
-const UNIT_TYPE = { SOLDIER: 0, ARCHER: 1, LIZARD: 2, WIZARD: 3, WISP: 4, SPIDER: 5, GOLEM: 6, CATAPULT: 7, WYVERN: 8, KING: 9, SKELETON: 10, CRYSTALL: 11 } as const;
+export const UNIT_TYPE = { SOLDIER: 0, ARCHER: 1, LIZARD: 2, WIZARD: 3, WISP: 4, SPIDER: 5, GOLEM: 6, CATAPULT: 7, WYVERN: 8, KING: 9, SKELETON: 10, CRYSTALL: 11 } as const;
 
 export const ABILITY = {
   FLYING: 0,

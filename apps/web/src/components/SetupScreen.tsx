@@ -8,7 +8,9 @@ import { ALL_FACTION_NAMES, mainTileToMiniIdx } from '@trs/shared';
 import { tr, useGameStore, type SetupSlot, type VictoryMode } from '@/lib/gameStore';
 import { IconStar, IconCancel } from './icons';
 
-function drawTileImage(ctx: CanvasRenderingContext2D, assets: AssetManager, tile: number, px: number, py: number): void {
+function drawTileImage(ctx: CanvasRenderingContext2D, assets: AssetManager, rawTile: number, px: number, py: number): void {
+  // normalize legacy AE2 building ids so question-mark art never shows in previews
+  const tile = rawTile === 38 ? 99 : rawTile >= 39 && rawTile <= 46 ? 100 + (rawTile - 39) : rawTile;
   if (tile <= 30) {
     const image = assets.tiles.get(tile);
     if (image) ctx.drawImage(image, px, py);

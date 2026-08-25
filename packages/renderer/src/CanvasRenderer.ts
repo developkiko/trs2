@@ -210,7 +210,20 @@ export class CanvasRenderer {
       this.ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
       return;
     }
-    const image = this.background.mode === 'snow' ? this.assets.tiles.get(17) : this.background.mode === 'image' ? this.background.image : this.assets.tiles.get(0);
+    if (this.background.mode === 'snow') {
+      // flat snow field (dominant snow colour of tile 17) with a subtle
+      // 24px checker so the area beyond the map reads as plain snow
+      this.ctx.fillStyle = '#f4f4e6';
+      this.ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+      this.ctx.fillStyle = 'rgba(120, 140, 200, 0.06)';
+      for (let y = 0; y < this.cssHeight; y += 24) {
+        for (let x = ((y / 24) % 2) * 24; x < this.cssWidth; x += 48) {
+          this.ctx.fillRect(x, y, 24, 24);
+        }
+      }
+      return;
+    }
+    const image = this.background.mode === 'image' ? this.background.image : this.assets.tiles.get(0);
     if (!image) {
       this.ctx.fillStyle = this.background.color;
       this.ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
@@ -255,7 +268,11 @@ export class CanvasRenderer {
     }
   }
 
-  private drawBuildingTile(tile: number, px: number, py: number): boolean {
+  private drawBuildingTile(rawTile: number, px: number, py: number): boolean {
+    // legacy snapshots may still carry original AE2 building ids (38 neutral
+    // castle, 39..46 faction villages/castles); normalize so the question-mark
+    // placeholder art is never rendered
+    const tile = rawTile === 38 ? 99 : rawTile >= 39 && rawTile <= 46 ? 100 + (rawTile - 39) : rawTile;
     if (tile === 99) {
       const image = this.assets.uiImages.get('castle1');
       if (image) {
@@ -307,21 +324,6 @@ export class CanvasRenderer {
       }
     }
 
-    if (tile >= 38 && tile <= 46) {
-      const owner = Math.floor((tile - 38) / 2);
-      const isCastle = (tile - 38) % 2 === 1;
-      const key = isCastle ? `castle${owner + 2}` : `willage${owner + 3}`;
-      const image = this.assets.uiImages.get(key);
-      if (!image) return false;
-      this.ctx.drawImage(image, px, py, TILE_SIZE, TILE_SIZE);
-
-      if (isCastle && py >= TILE_SIZE) {
-        const top = this.assets.uiImages.get('castletop');
-        if (top) this.ctx.drawImage(top, px, py - TILE_SIZE, TILE_SIZE, TILE_SIZE);
-      }
-
-      return true;
-    }
 
     if (tile >= 31 && tile <= 35) {
       const key = `build${tile - 30}`;
