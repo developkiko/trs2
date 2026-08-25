@@ -52,6 +52,84 @@ input {
   font: inherit;
 }
 
+input:disabled,
+select:disabled {
+  opacity: 0.4;
+  background: #0a0806;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.fieldInput:disabled {
+  border-color: rgba(210, 180, 110, 0.25);
+  color: var(--parchment-dim);
+}
+
+/* ------------------------------------------------------- custom mouse cursor */
+/* In-game tile cursors (selection/attack/path) are canvas sprites drawn by
+   the renderer, so this CSS cursor never overlaps them. It is applied to
+   menu/modal chrome only; the game canvas keeps grab/grabbing for panning
+   and the editor grid keeps its crosshair. */
+.menuShell,
+.modalBackdrop,
+.gameMenuBackdrop,
+.victoryBackdrop {
+  --cur: url('/assets/images/ui/cursor/cursor.png') 2 2;
+  cursor: var(--cur), default;
+}
+
+.menuShell button:not(input),
+.modalBackdrop button,
+.gameMenuBackdrop button,
+.victoryBackdrop button {
+  cursor: var(--cur, url('/assets/images/ui/cursor/cursor.png') 2 2), pointer;
+}
+
+.menuShell input,
+.menuShell textarea,
+.menuShell select,
+.modalBackdrop input,
+.modalBackdrop select {
+  cursor: text;
+}
+
+.menuShell select,
+.modalBackdrop select,
+.gameMenuBackdrop select {
+  cursor: default;
+}
+
+/* ------------------------------------------------------- custom scrollbar */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: #6a5330 #14100b;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #14100b;
+  border-radius: 5px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(#8a6f3d, #4a3721);
+  border: 1px solid rgba(210, 180, 110, 0.45);
+  border-radius: 5px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(#a5854c, #5a4329);
+  border-color: var(--gold-bright);
+}
+
+::-webkit-scrollbar-corner {
+  background: #14100b;
+}
+
 /* ---------------------------------------------------------------- shell */
 
 .menuShell {
@@ -121,6 +199,16 @@ input {
   gap: 12px;
   width: 360px;
   max-width: 94vw;
+}
+
+.brandLogo {
+  display: block;
+  width: min(220px, 58vw);
+  height: auto;
+  margin: 0 auto 12px;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.55));
 }
 
 .brandTitle {
@@ -225,6 +313,7 @@ input {
 
 .menuButton {
   min-height: 42px;
+  padding: 0 24px;
   border: 1px solid var(--gold);
   border-radius: 8px;
   background: linear-gradient(#5a4329, #2c2117);
@@ -400,6 +489,10 @@ input {
   gap: 10px;
   justify-content: center;
   margin-top: 14px;
+}
+
+.modalControls .menuButton {
+  min-width: 150px;
 }
 
 /* ---------------------------------------------------------------- HUD (author's header) */

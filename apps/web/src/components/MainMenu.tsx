@@ -15,6 +15,8 @@ export default function MainMenu() {
   return (
     <main className="menuShell">
       <div className="panel menuPanel">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="brandLogo" src="/assets/images/branding/logo.png" alt="The Real Skirmish" />
         <h1 className="brandTitle">The Real Skirmish</h1>
         <p className="brandSubtitle">{user?.username ?? ''}{user?.role === 'admin' ? ' · admin' : ''}</p>
         <button className="menuButton" onClick={() => openSetup(mapList[0]?.id ?? 's0')}>

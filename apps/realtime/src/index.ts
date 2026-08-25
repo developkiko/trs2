@@ -77,7 +77,7 @@ export default {
             name: String(body.name ?? `${payload.name}'s match`).slice(0, 40),
             mapId,
             money: Math.max(100, Math.min(200000, Number(body.money ?? 1000))),
-            maxUnits: Math.max(5, Math.min(200, Number(body.maxUnits ?? 50))),
+            maxUnits: Math.max(5, Math.min(200, Number(body.maxUnits ?? 20))),
             turnSeconds: Math.max(0, Math.min(600, Number(body.turnSeconds ?? 120))),
             autoTimer: Boolean(body.autoTimer),
             victoryMode,

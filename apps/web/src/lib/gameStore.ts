@@ -475,7 +475,7 @@ function handleServerMessage(message: Record<string, unknown>): void {
       seatFaction: (message.seatFaction as number | null) ?? null,
       hostUid: message.hostUid as string,
       players: (message.players as OnlinePlayer[]) ?? [],
-      config: (message.config as OnlineConfig) ?? store.online?.config ?? { mapId: '', mapName: '', turnSeconds: 0, money: 1000, maxUnits: 50 },
+      config: (message.config as OnlineConfig) ?? store.online?.config ?? { mapId: '', mapName: '', turnSeconds: 0, money: 1000, maxUnits: 20 },
       version: (message.version as number) ?? 0,
     });
     // lobby join: auto-copy the official map into the player's own maps
@@ -525,6 +525,16 @@ function handleServerMessage(message: Record<string, unknown>): void {
     if (current) useGameStore.setState({ online: { ...current, error: code } });
     return;
   }
+}
+
+function realtimeWebSocketUrl(baseUrl: string, matchId: string, token: string): string {
+  const url = new URL(baseUrl);
+  if (url.protocol === 'https:') url.protocol = 'wss:';
+  else if (url.protocol === 'http:') url.protocol = 'ws:';
+  url.pathname = `${url.pathname.replace(/\/$/, '')}/ws/room/${encodeURIComponent(matchId)}`;
+  url.search = '';
+  url.searchParams.set('token', token);
+  return url.toString();
 }
 
 function setOnline(patch: Partial<OnlineSession>): void {
@@ -735,7 +745,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (typeof window !== 'undefined' && window.location.hostname === 'localhost') {
       return 'http://localhost:8787';
     }
-    return 'https://realtime.the-real-skirmish.workers.dev';
+    return 'https://the-real-skirmish-realtime.the-real-skirmish.workers.dev';
   },
 
   async createOnlineLobby(opts) {
@@ -780,7 +790,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       seatFaction: null,
       hostUid: '',
       players: [],
-      config: { mapId: '', mapName: '', turnSeconds: 0, money: 1000, maxUnits: 50 },
+      config: { mapId: '', mapName: '', turnSeconds: 0, money: 1000, maxUnits: 20 },
       version: 0,
     };
     set({ online: session, screen: 'online' });
@@ -795,7 +805,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         set({ online: { ...get().online!, status: 'error', error: 'no-token' } });
         return;
       }
-      const ws = new WebSocket(`${get().realtimeUrl()}/ws/room/${matchId}?token=${encodeURIComponent(tokenResult.token)}`);
+      const ws = new WebSocket(realtimeWebSocketUrl(get().realtimeUrl(), matchId, tokenResult.token));
       const current = () => get().online;
       ws.onopen = () => {
         ws.send(JSON.stringify({ t: 'takeSeat' }));
@@ -1294,7 +1304,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       ?? cloudMaps.map((entry) => entry.map).find((m): m is SkirmishMap => m !== null && m.id === mapId);
     const slots = defaultSlotsForMap(map, assets);
     set({
-      setup: { mapId, money: 1000, maxUnits: 50, graveLife: 3, maxUnitLevel: 25, victoryMode: 'default', victoryKills: 1, slots },
+      setup: { mapId, money: 1000, maxUnits: 20, graveLife: 3, maxUnitLevel: 25, victoryMode: 'default', victoryKills: 1, slots },
       screen: 'setup',
     });
   },

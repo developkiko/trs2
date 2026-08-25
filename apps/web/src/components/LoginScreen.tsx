@@ -53,6 +53,8 @@ export default function LoginScreen() {
   return (
     <main className="menuShell">
       <div className="panel authPanel">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="brandLogo" src="/assets/images/branding/logo.png" alt="The Real Skirmish" />
         <h1 className="brandTitle">The Real Skirmish</h1>
         <p className="brandSubtitle">Ancient Empires II · Skirmish Remake</p>
         {serverAuth && mode === 'register' && (
