@@ -214,6 +214,7 @@ interface GameStoreState {
   deleteSave(id: string): void;
   copyMapToUser(mapId: string): void;
   onlinePing: number | null;
+  onlineNotice: string | null;
   onlineTimerExpires: number | null;
 }
 
@@ -513,6 +514,17 @@ function handleServerMessage(message: Record<string, unknown>): void {
 
   if (type === 'finished') {
     setOnline({ status: 'finished' });
+    return;
+  }
+
+  if (type === 'closed') {
+    // the room died (host left / everyone left): drop the session and show why
+    const ru = useGameStore.getState().lang === 'ru';
+    const notice = message.reason === 'host-left'
+      ? (ru ? 'Хост вышел — лобби закрыто' : 'Host left — lobby closed')
+      : (ru ? 'Лобби закрыто' : 'Lobby closed');
+    useGameStore.getState().disconnectOnline();
+    useGameStore.setState({ onlineNotice: notice, screen: 'online' });
     return;
   }
 
@@ -898,6 +910,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   gameMenuOpen: false,
   saves: [],
   onlinePing: null,
+  onlineNotice: null,
   onlineTimerExpires: null,
 
   setSettings(patch) {

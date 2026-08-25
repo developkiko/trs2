@@ -12,7 +12,13 @@ interface LobbyEntryData {
 }
 
 const LIST_KEY = 'list';
-const LOBBY_TTL_MS = 6 * 60 * 60 * 1000; // 6h
+/** Finished/running entries linger for hours; a waiting lobby dies fast
+ *  unless the host's room keeps heartbeating it (players join / ping). */
+const TTL_MS: Record<LobbyEntryData['phase'], number> = {
+  lobby: 15 * 60 * 1000,
+  running: 6 * 60 * 60 * 1000,
+  finished: 0,
+};
 
 export class LobbyDO extends DurableObject {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -26,7 +32,7 @@ export class LobbyDO extends DurableObject {
     if (path === '/upsert' && request.method === 'POST') {
       const entry = (await request.json()) as LobbyEntryData;
       const list = await this.list();
-      const next = list.filter((item) => item.id !== entry.id && Date.now() - item.createdAt < LOBBY_TTL_MS && item.phase !== 'finished');
+      const next = list.filter((item) => item.id !== entry.id);
       next.push(entry);
       await this.ctx.storage.put(LIST_KEY, next);
       return new Response('ok');
@@ -49,6 +55,14 @@ export class LobbyDO extends DurableObject {
 
   private async list(): Promise<LobbyEntryData[]> {
     const stored = (await this.ctx.storage.get<LobbyEntryData[]>(LIST_KEY)) ?? [];
-    return stored.filter((item) => Date.now() - item.createdAt < LOBBY_TTL_MS && item.phase !== 'finished');
+    const fresh = stored.filter((item) => {
+      const ttl = TTL_MS[item.phase] ?? 0;
+      return ttl > 0 && Date.now() - item.createdAt < ttl;
+    });
+    if (fresh.length !== stored.length) {
+      // drop dead entries so ghosts do not pile up in storage
+      await this.ctx.storage.put(LIST_KEY, fresh);
+    }
+    return fresh;
   }
 }

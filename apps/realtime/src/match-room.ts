@@ -46,6 +46,7 @@ export class MatchRoom extends DurableObject {
   private hostUid = '';
   private phase: 'lobby' | 'running' | 'finished' = 'lobby';
   private engine: GameEngine | null = null;
+  private lastLobbyHeartbeat = 0;
   private version = 0;
 
   async fetch(request: Request): Promise<Response> {
@@ -93,10 +94,19 @@ export class MatchRoom extends DurableObject {
     const meta: WsMeta = { uid: payload.uid, name: payload.name };
     this.ctx.acceptWebSocket(server, [`uid:${payload.uid}`]);
     // stash identity for hibernation-resumed sockets
+    server.serializeAttachment(meta);
     (server as unknown as { __meta?: WsMeta }).__meta = meta;
 
     this.sendWelcome(server, meta);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Socket identity that survives DO hibernation (attachment beats __meta). */
+  private metaOf(ws: WebSocket): WsMeta | null {
+    const attached = (ws as unknown as { deserializeAttachment?: () => unknown }).deserializeAttachment?.() as WsMeta | undefined;
+    if (attached && typeof attached.uid === 'string') return attached;
+    const stashed = (ws as unknown as { __meta?: WsMeta }).__meta;
+    return stashed ?? null;
   }
 
   async webSocketMessage(ws: WebSocket, raw: unknown): Promise<void> {
@@ -108,7 +118,7 @@ export class MatchRoom extends DurableObject {
       this.sendTo(ws, { t: 'error', code: 'bad-json' });
       return;
     }
-    const meta = (ws as unknown as { __meta?: WsMeta }).__meta;
+    const meta = this.metaOf(ws);
     if (!meta) return;
     const type = message.t;
 
@@ -124,6 +134,11 @@ export class MatchRoom extends DurableObject {
     }
     if (type === 'ping') {
       this.sendTo(ws, { t: 'pong', ts: Number(message.ts ?? Date.now()) });
+      // a connected host keeps the lobby entry alive: refresh it at most once a minute
+      if (this.phase === 'lobby' && Date.now() - this.lastLobbyHeartbeat > 60_000) {
+        this.lastLobbyHeartbeat = Date.now();
+        void this.reportToLobby();
+      }
       return;
     }
     if (type === 'start') {
@@ -138,8 +153,71 @@ export class MatchRoom extends DurableObject {
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
-    void ws;
+    const meta = this.metaOf(ws);
+    if (meta) await this.handleDisconnect(meta.uid);
     await this.persist();
+  }
+
+  /**
+   * In the lobby phase the host owns the room: when he leaves (tab closed,
+   * reload, disconnect) the lobby is deleted and everyone else is kicked.
+   * Non-hosts leaving just free their seat; a lobby left by everyone is
+   * deleted too. A running match survives disconnects.
+   */
+  private async handleDisconnect(uid: string): Promise<void> {
+    if (!this.config) return;
+
+    if (this.phase === 'lobby') {
+      if (uid === this.hostUid) {
+        await this.closeLobby('host-left');
+        return;
+      }
+      this.players = this.players.filter((player) => player.uid !== uid);
+      if (this.players.length === 0 || this.ctx.getWebSockets().length === 0) {
+        await this.closeLobby('empty');
+        return;
+      }
+      this.broadcastLobby();
+      await this.reportToLobby();
+      return;
+    }
+
+    if (this.phase === 'running') {
+      // opponent/spectator drop: the match itself keeps running server-side
+      this.broadcastLobby();
+    }
+  }
+
+  private async closeLobby(reason: string): Promise<void> {
+    const matchId = this.config?.matchId;
+    this.broadcast({ t: 'closed', reason });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.close(1000, reason);
+      } catch {
+        // already closed
+      }
+    }
+    // reset in-memory state first so the cascade of webSocketClose events
+    // for the sockets we just closed hits the `!this.config` guard
+    this.config = null;
+    this.players = [];
+    this.hostUid = '';
+    this.phase = 'lobby';
+    this.engine = null;
+    await this.ctx.storage.deleteAll();
+    if (matchId) {
+      try {
+        const stub = this.env.LOBBY.get(this.env.LOBBY.idFromName('global'));
+        await stub.fetch('https://lobby/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: matchId }),
+        });
+      } catch {
+        // lobby removal is best-effort; the 6h TTL catches stragglers
+      }
+    }
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
@@ -518,7 +596,8 @@ export class MatchRoom extends DurableObject {
           players: seated,
           maxPlayers: MAX_SEATS,
           phase: this.phase,
-          createdAt: this.config.createdAt,
+          // lobby entries age out fast (ghost cleanup); refresh on every report
+          createdAt: this.phase === 'lobby' ? Date.now() : this.config.createdAt,
         }),
       });
     } catch {

@@ -38,6 +38,7 @@ export default function OnlineScreen() {
   const realtimeUrl = useGameStore((state) => state.realtimeUrl);
   const updateSetup = useGameStore((state) => state.updateSetup);
   const setup = useGameStore((state) => state.setup);
+  const onlineNotice = useGameStore((state) => state.onlineNotice);
 
   const [lobbies, setLobbies] = useState<LobbyEntry[]>([]);
   const [mapId, setMapId] = useState('s0');
@@ -124,6 +125,7 @@ export default function OnlineScreen() {
 
   // ------------------------------------------------------------- browser
   const create = async () => {
+    useGameStore.setState({ onlineNotice: null });
     setBusy(true);
     if (setup) {
       updateSetup({}); // ensure setup exists for money/maxUnits/victory passthrough
@@ -136,6 +138,7 @@ export default function OnlineScreen() {
     });
     setBusy(false);
     if (result.ok && result.id) {
+      useGameStore.setState({ onlineNotice: null });
       await connectOnline(result.id);
     }
   };
@@ -234,6 +237,7 @@ export default function OnlineScreen() {
           </button>
         </section>
 
+        {onlineNotice && <div className="savedNote">{onlineNotice}</div>}
         <h3 className="onlineListTitle">{tr(lang, 'onlineLobbies')}</h3>
         <div className="lobbyList">
           {lobbies.length === 0 && <div className="dim">{ru ? 'Пока пусто — создай комнату первым' : 'Empty — create the first room'}</div>}
@@ -241,7 +245,7 @@ export default function OnlineScreen() {
             <div key={lobby.id} className="lobbyRow">
               <span className="lobbyName">{lobby.name}</span>
               <span className="dim">{lobby.mapName} · {lobby.hostName}</span>
-              <button className="menuButton compact" onClick={() => connectOnline(lobby.id)}>
+              <button className="menuButton compact" onClick={() => { useGameStore.setState({ onlineNotice: null }); connectOnline(lobby.id); }}>
                 {tr(lang, 'join')} ({lobby.players}/{lobby.maxPlayers})
               </button>
             </div>
