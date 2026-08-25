@@ -339,6 +339,9 @@ export class MatchRoom extends DurableObject {
       case 'wait':
         result = this.engine.waitUnit(unitId);
         break;
+      case 'cancelMove':
+        result = this.engine.cancelMove(unitId);
+        break;
       case 'endTurn':
         result = this.engine.endTurn();
         break;

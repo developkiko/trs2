@@ -5,6 +5,7 @@ import { TILE_SIZE, UNIT_LABELS, type SkirmishMap } from '@trs/shared';
 import type { AssetManager } from '@trs/renderer';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { EDITOR_PALETTE, USER_MAPS_KEY, useEditorStore } from '@/lib/editorStore';
+import { IconCancel } from './icons';
 
 function drawEditorTile(ctx: CanvasRenderingContext2D, assets: AssetManager, tile: number, px: number, py: number): void {
   if (tile <= 30) {
@@ -295,7 +296,7 @@ export default function EditorScreen() {
                 openNew();
               }}
             >
-              ✕
+              <IconCancel size={11} />
             </button>
           )}
         </div>
@@ -358,7 +359,7 @@ export default function EditorScreen() {
         <div className="editorFooter">
           {readOnly && (
             <span className="editorStatus bad" title="">
-              {lang === 'ru' ? '🔒 официальная карта — редактирование только для админа; клонируй свою копию' : '🔒 official map — admin-editable only; clone your own copy'}
+              {lang === 'ru' ? 'официальная карта — редактирование только для админа; клонируй свою копию' : 'official map — admin-editable only; clone your own copy'}
             </span>
           )}
           <button className="menuButton compact" onClick={() => { openNew(); }}>{tr(lang, 'create')}</button>

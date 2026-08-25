@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ALL_FACTION_NAMES } from '@trs/shared';
 import { tr, useGameStore } from '@/lib/gameStore';
+import { IconBurger, IconHourglass } from './icons';
 
 function pingClass(ping: number): string {
   if (ping < 120) return 'netGood';
@@ -83,12 +84,12 @@ export default function Hud() {
           })}
         </span>
         <span className="topHudControls">
-          {secondsLeft !== null && <span className={`timerChip${secondsLeft <= 10 ? ' urgent' : ''}`}>⏱ {secondsLeft}s</span>}
+          {secondsLeft !== null && <span className={`timerChip${secondsLeft <= 10 ? ' urgent' : ''}`}><IconHourglass size={11} /> {secondsLeft}s</span>}
           {settings.showNet && online && onlinePing !== null && (
             <span className={`netChip ${pingClass(onlinePing)}`}>⇅ {onlinePing}ms</span>
           )}
           <button className="menuButton compact" onClick={() => setGameMenuOpen(true)} title={lang === 'ru' ? 'Меню игры' : 'Game menu'}>
-            ☰
+            <IconBurger size={16} />
           </button>
         </span>
       </div>

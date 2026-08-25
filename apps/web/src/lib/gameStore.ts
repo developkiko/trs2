@@ -18,6 +18,10 @@ import {
 import { ABILITIES } from '@trs/shared';
 import { USER_MAPS_KEY, type EditorState } from './editorStore';
 import { sound } from './sound';
+import { loadSaves, persistSaves, appendSave } from './saves';
+import { realtimeWebSocketUrl } from './realtimeWs';
+
+export type { SaveRecord };
 
 export type Screen = 'loading' | 'login' | 'menu' | 'setup' | 'game' | 'settings' | 'profile' | 'admin' | 'editor' | 'online';
 
@@ -107,15 +111,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   dblTapFinish: true,
 };
 
-export interface SaveRecord {
-  id: string;
-  name: string;
-  savedAt: number;
-  mapId: string;
-  mapName: string;
-  snapshot: import('@trs/shared').WireSnapshot;
-  setup: BattleSetup;
-}
+import type { SaveRecord } from './saves';
 
 interface FxTarget {
   x: number;
@@ -170,6 +166,7 @@ interface GameStoreState {
   selectUnit(unitId: number | null): void;
   updatePreview(x: number, y: number): void;
   confirmMove(x: number, y: number): boolean;
+  cancelMove(): boolean;
   enterAttackMode(): void;
   cycleAttackTarget(dir: number): void;
   attackCurrentTarget(): void;
@@ -525,16 +522,6 @@ function handleServerMessage(message: Record<string, unknown>): void {
     if (current) useGameStore.setState({ online: { ...current, error: code } });
     return;
   }
-}
-
-function realtimeWebSocketUrl(baseUrl: string, matchId: string, token: string): string {
-  const url = new URL(baseUrl);
-  if (url.protocol === 'https:') url.protocol = 'wss:';
-  else if (url.protocol === 'http:') url.protocol = 'ws:';
-  url.pathname = `${url.pathname.replace(/\/$/, '')}/ws/room/${encodeURIComponent(matchId)}`;
-  url.search = '';
-  url.searchParams.set('token', token);
-  return url.toString();
 }
 
 function setOnline(patch: Partial<OnlineSession>): void {
@@ -986,9 +973,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       snapshot: snapshotToWire(engine.getState()),
       setup: JSON.parse(JSON.stringify(setup)),
     };
-    const next = [record, ...saves].slice(0, 20);
+    const next = appendSave(saves, record);
     set({ saves: next });
-    if (typeof window !== 'undefined') localStorage.setItem('trs-saves', JSON.stringify(next));
+    persistSaves(next);
     return true;
   },
 
@@ -1047,7 +1034,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   deleteSave(id) {
     const next = get().saves.filter((entry) => entry.id !== id);
     set({ saves: next });
-    if (typeof window !== 'undefined') localStorage.setItem('trs-saves', JSON.stringify(next));
+    persistSaves(next);
   },
 
   copyMapToUser(mapId) {
@@ -1084,12 +1071,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (typeof window !== 'undefined') {
       const savedLang = localStorage.getItem('trs-lang') as Lang | null;
       if (savedLang === 'ru' || savedLang === 'en') set({ lang: savedLang });
-      try {
-        const raw = localStorage.getItem('trs-saves');
-        if (raw) set({ saves: JSON.parse(raw) as SaveRecord[] });
-      } catch {
-        // ignore broken save storage
-      }
+      set({ saves: loadSaves() });
     }
     const assets = await loadAssets();
     let serverAuth = false;
@@ -1440,14 +1422,43 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
     if (pathPreview?.end && pathPreview.end.x === x && pathPreview.end.y === y) return;
     const reachable = engine.computeReachable(selectedUnitId).reachable;
+    // the original draws the move grid under allied units too (they are
+    // pass-through); only enemy-occupied cells are hidden
     for (let rx = 0; rx < reachable.length; rx += 1) {
       for (let ry = 0; ry < reachable[rx].length; ry += 1) {
-        if (reachable[rx][ry] && engine.unitAt(rx, ry, selectedUnitId)) reachable[rx][ry] = false;
+        if (!reachable[rx][ry]) continue;
+        const occupant = engine.unitAt(rx, ry, selectedUnitId);
+        if (occupant && occupant.faction !== mover.faction) reachable[rx][ry] = false;
       }
     }
     const canReach = Boolean(reachable[x]?.[y]);
     const path = canReach ? engine.findPath(selectedUnitId, x, y) ?? [] : [];
     set({ pathPreview: { reachable, path, end: canReach && path.length > 1 ? { x, y } : null } });
+  },
+
+  cancelMove() {
+    const { engine, selectedUnitId, online } = get();
+    if (!engine || selectedUnitId === null) return false;
+    const mover = engine.getUnit(selectedUnitId);
+    if (!mover || !mover.moved || mover.finished) return false;
+    if (online?.status === 'running') {
+      get().sendIntent('cancelMove', { unitId: selectedUnitId });
+    } else {
+      const result = engine.cancelMove(selectedUnitId);
+      if (!result.ok) return false;
+      const { viewUnits } = get();
+      const view = viewUnits.find((unit) => unit.id === selectedUnitId);
+      if (view) {
+        view.x = mover.x;
+        view.y = mover.y;
+        view.moving = false;
+        view.movePath = [];
+      }
+    }
+    // unlock the unit and rebuild its move grid from the restored position
+    set({ pathPreview: null, lockedUnitId: null, attackMode: false, version: get().version + 1 });
+    get().updatePreview(mover.x, mover.y);
+    return true;
   },
 
   confirmMove(x, y) {

@@ -60,7 +60,8 @@ export interface MovementContext {
   tileset: TilesetData;
   isFlying: boolean;
   isFloating: boolean;
-  isSonOfWater: boolean;
+  /** Crystall: cannot enter mountains (original unitType==11 rule). */
+  isSpecial: boolean;
   /** Occupant lookup ignoring a unit id (usually the mover). */
   unitAt(x: number, y: number, exceptId?: number): EngineUnit | null;
   getTileType(tile: number): number;
@@ -79,15 +80,21 @@ export function effectiveMoveRange(unit: EngineUnit, baseRange: number, units: E
   return moveRange;
 }
 
+/**
+ * Terrain step cost, faithful to the original getRequiredSteps:
+ * - flying (wyvern): every tile costs 1 (flies over water, mountains, units)
+ * - crystall: mountains impassable
+ * - floating (wisp, crystall): water costs 1
+ * - everyone else: plain terrain cost — water/mountain cost 3 and are
+ *   passable (units wade through water), roads/bridges cost 1
+ */
 export function getMoveCost(ctx: MovementContext, tile: number): number {
   const terrainType = ctx.getTileType(tile);
   if (ctx.isFlying) return 1;
-  if (ctx.isFloating) {
-    if (terrainType === 5) return Number.POSITIVE_INFINITY;
-    return Math.max(1, ctx.tileset.types[terrainType]?.stepsRequired ?? 1);
-  }
-  if (terrainType === 5) return ctx.isSonOfWater ? 1 : Number.POSITIVE_INFINITY;
-  return Math.max(1, ctx.tileset.types[terrainType]?.stepsRequired ?? 1);
+  const steps = Math.max(1, ctx.tileset.types[terrainType]?.stepsRequired ?? 1);
+  if (ctx.isSpecial && terrainType === 4) return Number.POSITIVE_INFINITY;
+  if (ctx.isFloating && terrainType === 5) return 1;
+  return steps;
 }
 
 export interface DijkstraResult {
@@ -121,8 +128,8 @@ export function runDijkstra(ctx: MovementContext, unit: EngineUnit, moveRange: n
       const occupant = ctx.unitAt(nx, ny, unit.id);
       if (occupant) {
         // Allies are passable but cannot host the destination; enemies block
-        // everyone except flying units.
-        if (occupant.faction !== unit.faction && !ctx.isFlying) continue;
+        // ground units, while flying and floating units pass over them.
+        if (occupant.faction !== unit.faction && !ctx.isFlying && !ctx.isFloating) continue;
       }
       const step = getMoveCost(ctx, ctx.tiles[ny * width + nx]);
       if (!Number.isFinite(step)) continue;

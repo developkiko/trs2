@@ -6,6 +6,7 @@ import type { AssetManager } from '@trs/renderer';
 import { TILE_SIZE } from '@trs/shared';
 import { ALL_FACTION_NAMES, mainTileToMiniIdx } from '@trs/shared';
 import { tr, useGameStore, type SetupSlot, type VictoryMode } from '@/lib/gameStore';
+import { IconStar, IconCancel } from './icons';
 
 function drawTileImage(ctx: CanvasRenderingContext2D, assets: AssetManager, tile: number, px: number, py: number): void {
   if (tile <= 30) {
@@ -203,7 +204,7 @@ export default function SetupScreen() {
                   className={`mapRow${setup.mapId === map.id ? ' selected' : ''}${map.id.startsWith('user:') ? ' userMap' : ''}${map.id.startsWith('cloud:') ? ' cloudMap' : ''}`}
                   onClick={() => useGameStore.getState().openSetup(map.id)}
                 >
-                  {map.id.startsWith('cloud:') ? '★ ' : ''}{map.name}
+                  {map.id.startsWith('cloud:') ? <IconStar size={11} /> : null}{map.name}
                 </button>
               ))}
             </div>
@@ -218,7 +219,7 @@ export default function SetupScreen() {
                         <span className="saveName">{save.name}</span>
                         <span className="saveDate">{new Date(save.savedAt).toLocaleString()}</span>
                       </button>
-                      <button className="saveDelete" onClick={() => deleteSave(save.id)} title={ru ? 'Удалить' : 'Delete'}>✕</button>
+                      <button className="saveDelete" onClick={() => deleteSave(save.id)} title={ru ? 'Удалить' : 'Delete'}><IconCancel size={11} /></button>
                     </div>
                   ))}
                 </div>

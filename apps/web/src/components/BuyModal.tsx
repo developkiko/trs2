@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { UNIT_NAMES, UNIT_LABELS } from '@trs/shared';
 import { tr, useGameStore } from '@/lib/gameStore';
+import { IconCoin } from './icons';
 
 export default function BuyModal() {
   const lang = useGameStore((state) => state.lang);
@@ -46,7 +47,7 @@ export default function BuyModal() {
   return (
     <div className="modalBackdrop" onClick={() => useGameStore.setState({ buyModal: null })}>
       <div className="panel buyPanel" onClick={(event) => event.stopPropagation()}>
-        <h2 className="panelTitle">{tr(lang, 'buy')} · 🪙 {gold}</h2>
+        <h2 className="panelTitle">{tr(lang, 'buy')} · <IconCoin size={16} /> {gold}</h2>
         <div className="buyBody">
           <div className="buyList">
             {buyable.map((candidate, index) => {
@@ -64,7 +65,7 @@ export default function BuyModal() {
                     style={{ backgroundImage: `url(/assets/images/units/${['blue', 'red', 'green', 'black', 'yellow', 'violet'][faction]}.png)`, backgroundPositionX: `calc(${candidate.type} * var(--u) * -1)` }}
                   />
                   <span className="buyName">{UNIT_LABELS[lang][candidate.type]}</span>
-                  <span className="buyCost">🪙 {candidateCost}</span>
+                  <span className="buyCost"><IconCoin size={12} /> {candidateCost}</span>
                 </button>
               );
             })}
@@ -78,7 +79,7 @@ export default function BuyModal() {
                 />
                 <div>
                   <div className="buyInfoName">{UNIT_LABELS[lang][entry.type]}</div>
-                  <div className="buyInfoCost">🪙 {cost}</div>
+                  <div className="buyInfoCost"><IconCoin size={13} /> {cost}</div>
                 </div>
               </div>
               <dl className="statGrid">

@@ -427,10 +427,29 @@ export class GameEngine {
     if (unit.moved) return this.fail('unit already moved');
     const path = this.findPath(unitId, x, y);
     if (!path) return this.fail('destination unreachable');
+    unit.preMoveX = unit.x;
+    unit.preMoveY = unit.y;
     unit.x = x;
     unit.y = y;
     unit.moved = true;
     return { ok: true, events: [{ type: 'unitMoved', unitId, path }] };
+  }
+
+  /** Undo a move: returns the unit to its origin so it can act again. */
+  cancelMove(unitId: number): EngineResult {
+    const unit = this.getUnit(unitId);
+    if (!unit) return this.fail('unit not found');
+    if (this.status === 'finished') return this.fail('match is finished');
+    if (unit.faction !== this.currentFaction) return this.fail('not this player turn');
+    if (!unit.moved || unit.finished) return this.fail('nothing to cancel');
+    if (unit.preMoveX === undefined || unit.preMoveY === undefined) return this.fail('no move to cancel');
+    const from = { x: unit.x, y: unit.y };
+    unit.x = unit.preMoveX;
+    unit.y = unit.preMoveY;
+    unit.moved = false;
+    unit.preMoveX = undefined;
+    unit.preMoveY = undefined;
+    return { ok: true, events: [{ type: 'unitMoved', unitId, path: [{ x: from.x, y: from.y }, { x: unit.x, y: unit.y }] }] };
   }
 
   attack(attackerId: number, targetId: number): EngineResult {
@@ -702,7 +721,7 @@ export class GameEngine {
       tileset: this.tileset,
       isFlying: this.hasAbility(unit.type, ABILITY.FLYING),
       isFloating: this.hasAbility(unit.type, ABILITY.FLOATING),
-      isSonOfWater: this.hasAbility(unit.type, ABILITY.SON_OF_WATER),
+      isSpecial: this.hasAbility(unit.type, ABILITY.SPECIAL),
       unitAt: (x, y, exceptId) => this.unitAt(x, y, exceptId),
       getTileType: (tile) => this.getTileType(tile),
     };

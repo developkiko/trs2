@@ -28,25 +28,35 @@ describe('movement', () => {
     expect(reachable[6][5]).toBe(false); // would cost 6 > range 4
   });
 
-  it('water blocks soldiers, lizard swims (cost 1), wyvern flies over enemies', () => {
+  it('water costs 3 steps for anyone, floating crosses it for 1, wyvern flies over enemies', () => {
     const waterMap = makeMap(11, 11, {
       tiles: Array.from({ length: 11 }, (_, y) => [5, y, TILE.WATER] as [number, number, number]),
       units: [
         { type: T.SOLDIER, faction: 0, x: 4, y: 5 },
         { type: T.LIZARD, faction: 0, x: 4, y: 8 },
+        { type: T.CRYSTALL, faction: 0, x: 4, y: 2 },
       ],
     });
     const engine = makeEngine(waterMap);
     const soldier = engine.units.find((u) => u.type === T.SOLDIER)!;
     const lizard = engine.units.find((u) => u.type === T.LIZARD)!;
+    const crystall = engine.units.find((u) => u.type === T.CRYSTALL)!;
 
+    // original rule: water is passable terrain at 3 steps per tile
     const soldierReach = engine.computeReachable(soldier.id);
-    expect(soldierReach.reachable[5][5]).toBe(false);
-    expect(soldierReach.reachable[6][5]).toBe(false);
+    expect(soldierReach.reachable[5][5]).toBe(true);   // steps into water (3 <= 4)
+    expect(soldierReach.cost[5][5]).toBe(3);
+    expect(soldierReach.reachable[6][5]).toBe(true);   // water + one snow tile = 4
+    expect(soldierReach.cost[6][5]).toBe(4);
 
+    // lizard has no water movement discount in the original (combat bonus only)
     const lizardReach = engine.computeReachable(lizard.id);
     expect(lizardReach.reachable[5][8]).toBe(true);
-    expect(lizardReach.cost[5][8]).toBe(1);
+    expect(lizardReach.cost[5][8]).toBe(3);
+
+    // crystall floats: water costs it 1 step
+    const crystallReach = engine.computeReachable(crystall.id);
+    expect(crystallReach.cost[5][2]).toBe(1);
 
     const engine2 = makeEngine(makeMap(11, 11, {
       units: [
@@ -120,15 +130,47 @@ describe('movement', () => {
     expect(engine.moveUnit(unit.id, 8, 5).ok).toBe(false); // already moved
   });
 
-  it('crystall floats over land but not into water', () => {
+  it('crystall crosses water at cost 1', () => {
     const engine = makeEngine(makeMap(11, 11, {
       tiles: [[6, 5, TILE.WATER]],
       units: [{ type: T.CRYSTALL, faction: 0, x: 5, y: 5 }],
     }));
     const unit = engine.units[0];
     const reach = engine.computeReachable(unit.id);
-    expect(reach.reachable[5][4]).toBe(true);  // north over snow
-    expect(reach.reachable[6][5]).toBe(false); // water impassable for floating
-    expect(reach.reachable[7][5]).toBe(true);  // reachable around the pond over snow
+    expect(reach.reachable[6][5]).toBe(true);  // water tile itself
+    expect(reach.cost[6][5]).toBe(1);         // floating units pay 1 step in water
+    expect(reach.reachable[7][5]).toBe(true);  // and keep going across it
+    expect(reach.cost[7][5]).toBe(2);
+  });
+
+  it('mountains are impassable for crystall (original unitType 11 rule)', () => {
+    const engine = makeEngine(makeMap(11, 11, {
+      tiles: Array.from({ length: 11 }, (_, y) => [6, y, TILE.MOUNTAIN] as [number, number, number]),
+      units: [{ type: T.CRYSTALL, faction: 0, x: 5, y: 5 }],
+    }));
+    const unit = engine.units[0];
+    const reach = engine.computeReachable(unit.id);
+    expect(reach.reachable[6][5]).toBe(false); // mountain wall
+    expect(reach.reachable[7][5]).toBe(false); // no path through the wall (crystall range 6, detour 8)
+    expect(reach.reachable[5][6]).toBe(true);  // moves freely along the wall
+  });
+
+  it('cancelMove returns the unit to its origin', () => {
+    const engine = makeEngine(makeMap(11, 11, { units: [{ type: T.SOLDIER, faction: 0, x: 5, y: 5 }] }));
+    const unit = engine.units[0];
+    expect(engine.moveUnit(unit.id, 7, 5).ok).toBe(true);
+    expect(unit.x).toBe(7);
+    expect(unit.moved).toBe(true);
+    const result = engine.cancelMove(unit.id);
+    expect(result.ok).toBe(true);
+    expect(unit.x).toBe(5);
+    expect(unit.y).toBe(5);
+    expect(unit.moved).toBe(false);
+    // unit can move again after the cancel
+    expect(engine.moveUnit(unit.id, 5, 7).ok).toBe(true);
+    // waiting ends the unit — nothing to cancel anymore
+    engine.cancelMove(unit.id);
+    unit.finished = true;
+    expect(engine.cancelMove(unit.id).ok).toBe(false);
   });
 });

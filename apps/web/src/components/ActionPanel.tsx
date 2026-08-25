@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { CanvasRenderer } from '@trs/renderer';
 import { getBuildingOwner, mainTileToMiniIdx, UNIT_LABELS, TILE_LABELS } from '@trs/shared';
 import { ABILITY } from '@trs/engine';
 import type { EngineUnit } from '@trs/engine';
 import { tr, useGameStore } from '@/lib/gameStore';
+import { IconSwords, IconFlag, IconCastle, IconHourglass, IconRaiseSkeleton, IconHammer, IconHeart, IconCoin, IconEndTurn, IconChevronDown, IconChevronUp } from './icons';
 
 interface Props {
   rendererRef: RefObject<CanvasRenderer | null>;
@@ -38,7 +39,9 @@ export default function ActionPanel({ rendererRef }: Props) {
     return engine.getUnit(selectedUnitId);
   }, [engine, selectedUnitId, version]);
 
-  const tileUnderCursor = cursorTile ?? (selected ? { x: selected.x, y: selected.y } : null);
+  // hover (desktop) / tap (touch) target only — the rows below must not
+  // re-shuffle when a unit appears or disappears under the cursor
+  const tileUnderCursor = cursorTile;
 
   // minimap render
   useEffect(() => {
@@ -99,44 +102,44 @@ export default function ActionPanel({ rendererRef }: Props) {
 
   const isOwnCastle = tileType === 9 && tileOwner === faction + 1;
 
-  const actions: Array<{ key: string; label: string; danger?: boolean; onClick: () => void; disabled?: boolean }> = [];
+  const actions: Array<{ key: string; label: ReactNode; danger?: boolean; onClick: () => void; disabled?: boolean }> = [];
 
   if (attackMode) {
-    actions.push({ key: 'confirm', label: '⚔ ' + tr(lang, 'attack'), onClick: attackCurrentTarget, danger: true });
+    actions.push({ key: 'confirm', label: <><IconSwords /> {tr(lang, 'attack')}</>, onClick: attackCurrentTarget, danger: true });
     actions.push({ key: 'cancelAtk', label: tr(lang, 'cancel'), onClick: () => useGameStore.setState({ attackMode: false }) });
   } else if (selected && !selected.finished) {
     const hasTargets = engine.getAttackTargets(selected.id).length > 0;
     const canSiege = engine.getSiegeTargets(selected.id).length > 0;
     if ((hasTargets || canSiege) && !(selected.moved && engine.hasAbility(selected.type, 19))) {
-      actions.push({ key: 'attack', label: '⚔ ' + tr(lang, 'attack'), onClick: enterAttackMode, danger: true });
+      actions.push({ key: 'attack', label: <><IconSwords /> {tr(lang, 'attack')}</>, onClick: enterAttackMode, danger: true });
     }
     const grave = engine.graves.find((candidate) => Math.abs(candidate.x - selected.x) + Math.abs(candidate.y - selected.y) === 1);
     if (engine.hasAbility(selected.type, ABILITY.SUMMON) && grave) {
-      actions.push({ key: 'raise', label: '☠ ' + tr(lang, 'revive'), onClick: raiseSkeleton });
+      actions.push({ key: 'raise', label: <><IconRaiseSkeleton /> {tr(lang, 'revive')}</>, onClick: raiseSkeleton });
     }
     if (map.tiles[selected.y * map.width + selected.x] === 36 && engine.hasAbility(selected.type, ABILITY.SKILLED_REPAIR)) {
-      actions.push({ key: 'repairRuin', label: '🏚 ' + tr(lang, 'repair'), onClick: repairRuin });
+      actions.push({ key: 'repairRuin', label: <><IconHammer /> {tr(lang, 'repair')}</>, onClick: repairRuin });
     }
     const selTile = map.tiles[selected.y * map.width + selected.x];
     const selType = engine.getTileType(selTile);
     const selOwner = getBuildingOwner(selTile);
     if ((selType === 7 || selType === 9) && selOwner !== faction + 1) {
       if (selType === 7 && (engine.hasAbility(selected.type, ABILITY.CAPTURE_VILLAGE) || engine.hasAbility(selected.type, ABILITY.KING))) {
-        actions.push({ key: 'captureV', label: '🏴 ' + tr(lang, 'capture'), onClick: capture });
+        actions.push({ key: 'captureV', label: <><IconFlag /> {tr(lang, 'capture')}</>, onClick: capture });
       }
       if (selType === 9 && engine.hasAbility(selected.type, ABILITY.KING)) {
-        actions.push({ key: 'captureC', label: '🏰 ' + tr(lang, 'capture'), onClick: capture });
+        actions.push({ key: 'captureC', label: <><IconCastle /> {tr(lang, 'capture')}</>, onClick: capture });
       }
     }
     const allyWounded = engine.units.some((unit) => unit.faction === selected.faction && unit.id !== selected.id && Math.abs(unit.x - selected.x) + Math.abs(unit.y - selected.y) === 1 && unit.hp < unit.maxHp);
     if (engine.hasAbility(selected.type, ABILITY.HEAL) && allyWounded) {
-      actions.push({ key: 'heal', label: '❤ ' + tr(lang, 'repair'), onClick: healAlly });
+      actions.push({ key: 'heal', label: <><IconHeart /> {tr(lang, 'repair')}</>, onClick: healAlly });
     }
-    actions.push({ key: 'wait', label: '⏳ ' + (ru ? 'Ждать' : 'Wait'), onClick: waitUnit });
+    actions.push({ key: 'wait', label: <><IconHourglass /> {ru ? 'Ждать' : 'Wait'}</>, onClick: waitUnit });
   }
 
   if (isOwnCastle) {
-    actions.push({ key: 'buy', label: '🛒 ' + tr(lang, 'buy'), onClick: () => useGameStore.setState({ buyModal: { open: true, x: tileUnderCursor!.x, y: tileUnderCursor!.y } }) });
+    actions.push({ key: 'buy', label: <><IconCoin /> {tr(lang, 'buy')}</>, onClick: () => useGameStore.setState({ buyModal: { open: true, x: tileUnderCursor!.x, y: tileUnderCursor!.y } }) });
   }
 
   return (
@@ -144,7 +147,7 @@ export default function ActionPanel({ rendererRef }: Props) {
       {!panelHidden && (
         <div className="actionPanel" style={{ ['--turn-color' as string]: `var(--fcb-${['blue', 'red', 'green', 'black', 'yellow', 'violet'][faction]})` }}>
           <div className="endTurnSection">
-            <button className="endTurnBtn" onClick={() => useGameStore.getState().endTurn()} title={tr(lang, 'endTurn')}>⏭</button>
+            <button className="endTurnBtn" onClick={() => useGameStore.getState().endTurn()} title={tr(lang, 'endTurn')}><IconEndTurn size={22} /></button>
           </div>
           <div className="sideSection">
             <canvas
@@ -159,7 +162,7 @@ export default function ActionPanel({ rendererRef }: Props) {
               }}
             />
             <div className="panelTools">
-              <button className="panelTool" onClick={() => setPanelHidden(true)} title={tr(lang, 'hidePanel')}>▾</button>
+              <button className="panelTool" onClick={() => setPanelHidden(true)} title={tr(lang, 'hidePanel')}><IconChevronDown /></button>
             </div>
           </div>
           <div className="actionMiddle">
@@ -173,34 +176,40 @@ export default function ActionPanel({ rendererRef }: Props) {
             </div>
             <div className="infoBlock">
               <div className="infoBar playerTinted">
-                <span className="infoChip">🪙 {gold}</span>
+                <span className="infoChip"><IconCoin /> {gold}</span>
                 <span className="infoChip dim">+{income}</span>
                 <span className="infoChip dim">{units}/{maxUnits}</span>
               </div>
               <div className="infoCards">
-                <button
-                  className="infoRow tileRow"
-                  onClick={() => tileUnderCursor && useGameStore.setState({ tileInfo: { open: true, x: tileUnderCursor.x, y: tileUnderCursor.y } })}
-                >
-                  {tileUnit && (
-                    <span
-                      className="unit-idle-preview infoSprite"
-                      style={{ backgroundImage: `url(/assets/images/units/${['blue', 'red', 'green', 'black', 'yellow', 'violet'][tileUnit.faction]}.png)`, backgroundPositionX: `calc(${tileUnit.type} * var(--u) * -1)` }}
-                    />
-                  )}
-                  <span className="infoName">
-                    {tileUnit ? `${UNIT_LABELS[lang][tileUnit.type]} ${Math.round(tileUnit.hp)}/${tileUnit.maxHp}` : fullTileLabel}{!tileUnit && terrainDef > 0 ? ` ·${terrainDef}` : ''}
-                  </span>
-                </button>
+                {/* top row: always the unit — hovered/tapped unit or a stable placeholder */}
                 <button
                   className="infoRow unitRow"
                   onClick={() => tileUnit && useGameStore.setState({ unitInfo: { open: true, unitId: tileUnit.id } })}
                   disabled={!tileUnit}
                 >
-                  <span className="infoName dim">
-                    {tileUnit
-                      ? `${terrainName}${terrainDef > 0 ? ` ·${terrainDef}` : ''} · ${ru ? 'лвл' : 'lv'}${tileUnit.level}`
-                      : tr(lang, 'none')}
+                  {tileUnit ? (
+                    <>
+                      <span
+                        className="unit-idle-preview infoSprite"
+                        style={{ backgroundImage: `url(/assets/images/units/${['blue', 'red', 'green', 'black', 'yellow', 'violet'][tileUnit.faction]}.png)`, backgroundPositionX: `calc(${tileUnit.type} * var(--u) * -1)` }}
+                      />
+                      <span className="infoName">
+                        {UNIT_LABELS[lang][tileUnit.type]} {Math.round(tileUnit.hp)}/{tileUnit.maxHp} · {ru ? 'лвл' : 'lv'}{tileUnit.level}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="infoName dim">{ru ? '— юнит не выбран —' : '— no unit —'}</span>
+                  )}
+                </button>
+                {/* bottom row: always the tile — hovered/tapped terrain */}
+                <button
+                  className="infoRow tileRow"
+                  onClick={() => tileUnderCursor && useGameStore.setState({ tileInfo: { open: true, x: tileUnderCursor.x, y: tileUnderCursor.y } })}
+                >
+                  <span className="infoName">
+                    {tileUnderCursor
+                      ? `${fullTileLabel}${terrainDef > 0 ? ` ·${terrainDef}` : ''}`
+                      : (ru ? '— тайл не выбран —' : '— no tile —')}
                   </span>
                 </button>
               </div>
@@ -209,7 +218,7 @@ export default function ActionPanel({ rendererRef }: Props) {
         </div>
       )}
       {panelHidden && (
-        <button className="restorePanelButton" onClick={() => setPanelHidden(false)}>▲</button>
+        <button className="restorePanelButton" onClick={() => setPanelHidden(false)}><IconChevronUp /></button>
       )}
     </>
   );

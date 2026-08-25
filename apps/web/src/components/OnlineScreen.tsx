@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { LobbyEntry } from '@trs/shared';
 import Toggle from '@/components/ui/Toggle';
 import { tr, useGameStore, type OnlinePlayer, type VictoryMode } from '@/lib/gameStore';
+import { IconCoin } from './icons';
 
 function PlayerChipModal({ player, host, onClose }: { player: OnlinePlayer; host: boolean; onClose: () => void }) {
   const lang = useGameStore((state) => state.lang);
@@ -82,7 +83,7 @@ export default function OnlineScreen() {
         <div className="panel menuPanel onlineRoom">
           <h1 className="panelTitle">{tr(lang, 'lobby')}</h1>
           <div className="settingsRow"><span>{tr(lang, 'map')}</span><span>{cfg.mapName}</span></div>
-          <div className="settingsRow"><span>{tr(lang, 'startingMoney')}</span><span>🪙 {cfg.money}</span></div>
+          <div className="settingsRow"><span>{tr(lang, 'startingMoney')}</span><span><IconCoin size={12} /> {cfg.money}</span></div>
           <div className="settingsRow"><span>{tr(lang, 'maxUnits')}</span><span>{cfg.maxUnits}</span></div>
           <div className="settingsRow"><span>{ru ? 'Условия победы' : 'Victory'}</span><span>{victoryText}</span></div>
           <div className="settingsRow">

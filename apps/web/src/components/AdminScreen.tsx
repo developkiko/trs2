@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
+import { IconCancel } from './icons';
 
 type Tab = 'overview' | 'users' | 'maps' | 'matches';
 
@@ -239,7 +240,7 @@ export default function AdminScreen() {
                   {row.visibility !== 'private' && (
                     <button className="segBtn" onClick={() => patchMap(row.id, 'private')} disabled={!serverAuth}>{ru ? 'скрыть' : 'hide'}</button>
                   )}
-                  <button className="segBtn dangerBtn" onClick={() => deleteMap(row.id, row.name)} disabled={!serverAuth}>✕</button>
+                  <button className="segBtn dangerBtn" onClick={() => deleteMap(row.id, row.name)} disabled={!serverAuth}><IconCancel size={11} /></button>
                 </span>
               </div>
             ))}

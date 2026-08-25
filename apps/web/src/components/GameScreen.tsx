@@ -186,6 +186,20 @@ export default function GameScreen() {
         return;
       }
 
+      // tapping outside the grid cancels: a moved unit returns to its origin,
+      // an unmoved one just drops the move grid (selection stays)
+      if (selected && !selected.finished && current.lockedUnitId === selected.id
+          && (tile.x !== selected.x || tile.y !== selected.y)) {
+        if (selected.moved) {
+          current.cancelMove();
+          return;
+        }
+        if (store.getState().pathPreview) {
+          useGameStore.setState({ pathPreview: null });
+          return;
+        }
+      }
+
       // own castle: open the buy dialog straight away (LMB, item 6) unless an
       // own active unit stands there (that unit gets selected first)
       const tileId = current.map.tiles[tile.y * current.map.width + tile.x] ?? 0;
@@ -210,12 +224,27 @@ export default function GameScreen() {
     };
 
     const onContextMenu = (event: MouseEvent) => {
-      // inspect any unit: yellow move grid + translucent attack edges
       event.preventDefault();
       const current = store.getState();
       if (!current.engine || !current.map) return;
       const tile = tileFromEvent(event);
       if (!tile) return;
+
+      // RMB while a move grid is up cancels it: a moved unit returns to its
+      // origin, an unmoved one just drops the grid (original behaviour)
+      const selected = current.selectedUnitId !== null ? current.engine.getUnit(current.selectedUnitId) : null;
+      if (selected && !selected.finished && current.lockedUnitId === selected.id) {
+        if (selected.moved) {
+          current.cancelMove();
+          return;
+        }
+        if (current.pathPreview) {
+          useGameStore.setState({ pathPreview: null });
+          return;
+        }
+      }
+
+      // inspect any unit: yellow move grid + translucent attack edges
       const unit = current.engine.unitAt(tile.x, tile.y);
       if (unit) current.inspectUnit(unit.id);
       else current.clearInspect();

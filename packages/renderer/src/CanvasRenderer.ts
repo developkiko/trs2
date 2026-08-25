@@ -260,6 +260,11 @@ export class CanvasRenderer {
       const image = this.assets.uiImages.get('castle1');
       if (image) {
         this.ctx.drawImage(image, px, py, TILE_SIZE, TILE_SIZE);
+        // neutral castles carry the tower top just like owned ones
+        if (py >= TILE_SIZE) {
+          const top = this.assets.uiImages.get('castletop');
+          if (top) this.ctx.drawImage(top, px, py - TILE_SIZE, TILE_SIZE, TILE_SIZE);
+        }
         return true;
       }
     }

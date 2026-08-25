@@ -342,6 +342,31 @@ html {
   font-size: 13px;
 }
 
+/* fantasy icon set (components/icons.tsx) */
+.actionBtn,
+.infoChip,
+.timerChip,
+.buyCost,
+.buyInfoCost,
+.panelTitle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.infoRow {
+  gap: 8px;
+}
+
+svg {
+  flex-shrink: 0;
+}
+
+.buyControls .menuButton {
+  flex: 1;
+}
+
 .adminButton {
   border-color: #c96a5a;
 }

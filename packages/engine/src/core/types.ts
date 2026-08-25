@@ -16,6 +16,9 @@ export interface EngineUnit {
   buffTurns: number;
   finished: boolean;
   moved: boolean;
+  /** Position before the current move (for cancelMove). */
+  preMoveX?: number;
+  preMoveY?: number;
 }
 
 export interface Grave {
