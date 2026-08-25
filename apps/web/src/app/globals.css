@@ -1602,6 +1602,20 @@ svg {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* fixed height so the panel never jumps when a unit sprite appears */
+  min-height: 38px;
+}
+
+/* always-reserved 24x24 sprite slot: with unit -> animated sprite, without -> empty slot */
+.infoSpriteSlot {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  border: 1px dashed rgba(210, 180, 110, 0.25);
+  border-radius: 4px;
+  color: rgba(207, 190, 160, 0.35);
 }
 
 /* ---------------------------------------------------------------- victory + saves + preview */

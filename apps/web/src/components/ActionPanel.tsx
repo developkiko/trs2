@@ -198,7 +198,10 @@ export default function ActionPanel({ rendererRef }: Props) {
                       </span>
                     </>
                   ) : (
-                    <span className="infoName dim">{ru ? '— юнит не выбран —' : '— no unit —'}</span>
+                    <>
+                      <span className="infoSpriteSlot" aria-hidden="true" />
+                      <span className="infoName dim">{ru ? '— юнит не выбран —' : '— no unit —'}</span>
+                    </>
                   )}
                 </button>
                 {/* bottom row: always the tile — hovered/tapped terrain */}
