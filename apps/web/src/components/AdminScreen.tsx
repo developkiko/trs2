@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
+import { CAMPAIGN_NAMES, SKIRMISH_NAMES } from '@trs/shared';
 import { IconCancel, IconShield, IconSwords } from './icons';
 
 type Tab = 'overview' | 'users' | 'maps' | 'matches' | 'audit';
@@ -301,6 +302,16 @@ export default function AdminScreen() {
           </>
         )}
 
+        {tab === 'maps' && (
+          <div className="adminNotice">
+            {ru
+              ? 'Здесь только облачные карты игроков (сохранённые из редактора). Официальные карты встроены в игру из репозитория и здесь не управляются.'
+              : 'Only player cloud maps (saved from the editor) are listed. Official maps are bundled with the game from the repository and are not managed here.'}
+          </div>
+        )}
+        {tab === 'maps' && !loading && !unavailable && maps.length === 0 && (
+          <div className="dim">{ru ? 'Облачных карт пока нет — игроки ещё не сохраняли карты из редактора' : 'No cloud maps yet — nobody has saved a map from the editor'}</div>
+        )}
         {tab === 'maps' && maps.length > 0 && (
           <div className="adminTable">
             <div className="adminRow head">
@@ -328,6 +339,28 @@ export default function AdminScreen() {
                 </span>
               </div>
             ))}
+          </div>
+        )}
+
+        {tab === 'maps' && (
+          <div className="adminTable">
+            <div className="adminRow head">
+              <span>{ru ? 'Встроенные карты (репозиторий)' : 'Bundled maps (repository)'}</span>
+              <span>{ru ? `Скримиш: ${SKIRMISH_NAMES.length}` : `Skirmish: ${SKIRMISH_NAMES.length}`}</span>
+              <span>{ru ? `Кампания: ${CAMPAIGN_NAMES.length}` : `Campaign: ${CAMPAIGN_NAMES.length}`}</span>
+              <span className="dim">{ru ? 'управляются через git' : 'managed via git'}</span>
+              <span />
+              <span />
+            </div>
+            <div className="adminRow">
+              <span className="dim">{[...SKIRMISH_NAMES, ...CAMPAIGN_NAMES].join(
+)}</span>
+              <span />
+              <span />
+              <span />
+              <span />
+              <span />
+            </div>
           </div>
         )}
 
