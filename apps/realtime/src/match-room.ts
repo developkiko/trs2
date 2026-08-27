@@ -284,6 +284,7 @@ export class MatchRoom extends DurableObject {
           this.phase = 'finished';
           this.broadcast({ t: 'finished', winnerTeam: this.engine.winnerTeam, winnerFactions: this.engine.winnerFactions });
           await this.reportToLobby();
+          void this.reportResultToWeb();
         }
       }
     }
@@ -438,6 +439,7 @@ export class MatchRoom extends DurableObject {
       this.phase = 'finished';
       this.broadcast({ t: 'finished', winnerTeam: this.engine.winnerTeam, winnerFactions: this.engine.winnerFactions });
       await this.reportToLobby();
+      void this.reportResultToWeb();
     } else if (kind === 'endTurn' || this.perUnitTimer()) {
       // per-unit mode: every accepted intent resets the countdown
       this.scheduleTurnTimer();
@@ -577,6 +579,32 @@ export class MatchRoom extends DurableObject {
       version: this.version,
     };
     await this.ctx.storage.put('state', stored);
+  }
+
+  /** POST the finished match result to the web app (HMAC-signed, best-effort). */
+  private async reportResultToWeb(): Promise<void> {
+    const base = this.env.WEB_BASE_URL;
+    if (!base || !this.engine || !this.config) return;
+    try {
+      const payload = JSON.stringify({
+        matchId: this.config.matchId,
+        mapId: /^[0-9a-f-]{36}$/i.test(this.config.mapId) ? this.config.mapId : null,
+        winnerTeam: this.engine.winnerTeam,
+        players: this.players
+          .filter((player) => player.faction >= 0)
+          .map((player) => ({ uid: player.uid, name: player.name, faction: player.faction })),
+      });
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(this.env.REALTIME_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+      const signature = Array.from(new Uint8Array(mac)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      await fetch(`${base.replace(/\/$/, '')}/api/matches/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-trs-signature': signature },
+        body: payload,
+      });
+    } catch {
+      // result reporting is best-effort
+    }
   }
 
   private async reportToLobby(): Promise<void> {

@@ -28,3 +28,4 @@ dist/
 /original_*.txt
 /inf.txt
 .gstack/
+.dev.vars

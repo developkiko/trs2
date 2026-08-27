@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
-import { IconCancel } from './icons';
+import { IconCancel, IconShield, IconSwords } from './icons';
 
-type Tab = 'overview' | 'users' | 'maps' | 'matches';
+type Tab = 'overview' | 'users' | 'maps' | 'matches' | 'audit';
 
 interface AdminStats {
   users: number;
+  usersToday: number;
   banned: number;
   maps: { public: number; private: number; official: number };
   matches: { running: number; finished: number; today: number };
@@ -19,6 +20,7 @@ interface AdminUser {
   displayName: string | null;
   role: string;
   bannedAt: string | null;
+  telegram: boolean;
   createdAt: string;
   wins: number;
   losses: number;
@@ -40,11 +42,29 @@ interface AdminMatch {
   id: string;
   mode: string;
   status: string;
-  players: unknown;
+  players: Array<{ name?: string; faction?: number }> | unknown;
   winnerTeam: number | null;
   startedAt: string;
   finishedAt: string | null;
 }
+
+interface AuditEntry {
+  id: string;
+  adminName: string;
+  action: string;
+  target: string;
+  createdAt: string;
+}
+
+const ACTION_RU: Record<string, string> = {
+  'user.promote': 'выданы права админа',
+  'user.demote': 'сняты права админа',
+  'user.ban': 'бан игрока',
+  'user.unban': 'разбан игрока',
+  'user.password_reset': 'сброс пароля',
+  'map.visibility': 'видимость карты',
+  'map.delete': 'удаление карты',
+};
 
 export default function AdminScreen() {
   const lang = useGameStore((state) => state.lang);
@@ -57,24 +77,24 @@ export default function AdminScreen() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [maps, setMaps] = useState<AdminMap[]>([]);
   const [matches, setMatches] = useState<AdminMatch[]>([]);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const [notice, setNotice] = useState('');
+  const [noticeLong, setNoticeLong] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [userQuery, setUserQuery] = useState('');
 
-  const load = useCallback(async (which: Tab) => {
+  const load = useCallback(async (which: Tab, search = '') => {
     setLoading(true);
     setUnavailable(false);
     try {
       if (which === 'overview') {
         const response = await fetch('/api/admin/stats');
-        if (response.status === 503) {
-          setUnavailable(true);
-        } else if (response.ok) {
-          setStats(await response.json());
-        }
+        if (response.status === 503) setUnavailable(true);
+        else if (response.ok) setStats(await response.json());
       }
       if (which === 'users') {
-        const response = await fetch('/api/admin/users');
+        const response = await fetch(`/api/admin/users${search ? `?q=${encodeURIComponent(search)}` : ''}`);
         if (response.status === 503) setUnavailable(true);
         else if (response.ok) setUsers((await response.json()).users ?? []);
       }
@@ -88,6 +108,11 @@ export default function AdminScreen() {
         if (response.status === 503) setUnavailable(true);
         else if (response.ok) setMatches((await response.json()).matches ?? []);
       }
+      if (which === 'audit') {
+        const response = await fetch('/api/admin/audit');
+        if (response.status === 503) setUnavailable(true);
+        else if (response.ok) setAudit((await response.json()).entries ?? []);
+      }
     } catch {
       setUnavailable(true);
     } finally {
@@ -99,9 +124,18 @@ export default function AdminScreen() {
     void load(tab);
   }, [tab, load]);
 
-  const flash = (text: string) => {
+  // debounce the users search
+  useEffect(() => {
+    if (tab !== 'users') return;
+    const timer = setTimeout(() => void load('users', userQuery), 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userQuery]);
+
+  const flash = (text: string, sticky = false) => {
     setNotice(text);
-    setTimeout(() => setNotice(''), 1800);
+    setNoticeLong(sticky);
+    if (!sticky) setTimeout(() => setNotice(''), 2500);
   };
 
   const patchUser = async (id: string, patch: { role?: string; banned?: boolean }) => {
@@ -111,8 +145,29 @@ export default function AdminScreen() {
       body: JSON.stringify(patch),
     });
     if (response.ok) {
-      flash(lang === 'ru' ? 'Готово ✓' : 'Done ✓');
-      await load('users');
+      flash(lang === 'ru' ? 'Готово' : 'Done');
+      await load('users', userQuery);
+    } else {
+      const data = await response.json().catch(() => ({}));
+      flash(`✗ ${data?.error ?? response.status}`);
+    }
+  };
+
+  const resetPassword = async (row: AdminUser) => {
+    if (!window.confirm(lang === 'ru' ? `Сбросить пароль «${row.username}»? Текущий пароль перестанет работать.` : `Reset password for "${row.username}"? The old password stops working.`)) return;
+    const response = await fetch(`/api/admin/users/${row.id}`, { method: 'POST' });
+    if (response.ok) {
+      const data = await response.json().catch(() => ({}));
+      const temp = String(data?.tempPassword ?? '');
+      try {
+        await navigator.clipboard.writeText(temp);
+      } catch {
+        // clipboard may be unavailable — the password is still shown below
+      }
+      flash(lang === 'ru'
+        ? `Новый пароль «${row.username}»: ${temp} — скопирован в буфер, покажи его игроку лично`
+        : `New password for "${row.username}": ${temp} — copied, share it privately`, true);
+      await load('users', userQuery);
     } else {
       const data = await response.json().catch(() => ({}));
       flash(`✗ ${data?.error ?? response.status}`);
@@ -126,7 +181,7 @@ export default function AdminScreen() {
       body: JSON.stringify({ visibility }),
     });
     if (response.ok) {
-      flash(lang === 'ru' ? 'Готово ✓' : 'Done ✓');
+      flash(lang === 'ru' ? 'Готово' : 'Done');
       await load('maps');
     }
   };
@@ -135,9 +190,16 @@ export default function AdminScreen() {
     if (!window.confirm(`${lang === 'ru' ? 'Удалить карту' : 'Delete map'} "${name}"?`)) return;
     const response = await fetch(`/api/admin/maps/${id}`, { method: 'DELETE' });
     if (response.ok) {
-      flash(lang === 'ru' ? 'Удалено ✓' : 'Deleted ✓');
+      flash(lang === 'ru' ? 'Удалено' : 'Deleted');
       await load('maps');
     }
+  };
+
+  const matchPlayerNames = (players: AdminMatch['players']): string => {
+    if (!Array.isArray(players)) return '—';
+    return players
+      .map((player) => (typeof player === 'object' && player && 'name' in player ? String((player as { name?: string }).name ?? '?') : String(player)))
+      .join(' vs ');
   };
 
   if (user?.role !== 'admin') {
@@ -156,11 +218,11 @@ export default function AdminScreen() {
   return (
     <main className="menuShell wide">
       <div className="panel adminPanel">
-        <h1 className="panelTitle">⚙ {tr(lang, 'adminPanel')}</h1>
+        <h1 className="panelTitle"><IconShield size={18} /> {tr(lang, 'adminPanel')}</h1>
 
         {!serverAuth && (
           <div className="adminNotice">
-            {ru ? 'База данных не подключена — админка доступна только для просмотра (см. apps/web/SETUP.md, шаг Neon).' : 'No database connected — the admin panel is view-only (see apps/web/SETUP.md, Neon step).'}
+            {ru ? 'База данных не подключена — админка доступна только для просмотра (см. DEPLOY.md, шаг Neon).' : 'No database connected — the admin panel is view-only (see DEPLOY.md, Neon step).'}
           </div>
         )}
 
@@ -170,6 +232,7 @@ export default function AdminScreen() {
             ['users', ru ? 'Игроки' : 'Users'],
             ['maps', ru ? 'Карты' : 'Maps'],
             ['matches', ru ? 'Матчи' : 'Matches'],
+            ['audit', ru ? 'Журнал' : 'Audit'],
           ] as Array<[Tab, string]>).map(([key, label]) => (
             <button key={key} className={`segBtn${tab === key ? ' on' : ''}`} onClick={() => setTab(key)}>
               {label}
@@ -180,55 +243,76 @@ export default function AdminScreen() {
           </button>
         </div>
 
-        {notice && <div className="adminNotice ok">{notice}</div>}
+        {notice && <div className={`adminNotice${noticeLong ? '' : ' ok'}`}>{notice}</div>}
         {loading && <div className="dim">…</div>}
         {unavailable && <div className="adminNotice">{ru ? 'Данные недоступны без БД' : 'Data unavailable without a database'}</div>}
 
         {tab === 'overview' && stats && (
           <div className="adminStats">
-            <div className="statCard"><dt>{ru ? 'Игроков' : 'Users'}</dt><dd>{stats.users}</dd></div>
+            <div className="statCard"><dt>{ru ? 'Игроков' : 'Users'}</dt><dd>{stats.users}</dd><dt>{ru ? `+${stats.usersToday} за сутки` : `+${stats.usersToday} today`}</dt></div>
             <div className="statCard"><dt>{ru ? 'Забанено' : 'Banned'}</dt><dd>{stats.banned}</dd></div>
             <div className="statCard"><dt>{ru ? 'Карт (публ/прив/офиц)' : 'Maps (pub/priv/off)'}</dt><dd>{stats.maps.public}/{stats.maps.private}/{stats.maps.official}</dd></div>
             <div className="statCard"><dt>{ru ? 'Матчей (идёт/финиш/сутки)' : 'Matches (run/done/today)'}</dt><dd>{stats.matches.running}/{stats.matches.finished}/{stats.matches.today}</dd></div>
           </div>
         )}
 
-        {tab === 'users' && users.length > 0 && (
-          <div className="adminTable">
-            <div className="adminRow head">
-              <span>{tr(lang, 'username')}</span><span>Role</span><span>{ru ? 'W/L' : 'W/L'}</span>
-              <span>{ru ? 'Карты' : 'Maps'}</span><span>{tr(lang, 'settings')}</span>
-            </div>
-            {users.map((row) => (
-              <div key={row.id} className={`adminRow${row.bannedAt ? ' banned' : ''}`}>
-                <span title={row.id}>{row.username}</span>
-                <span className="dim">{row.role}</span>
-                <span>{row.wins}/{row.losses}</span>
-                <span>{row.mapCount}</span>
-                <span className="adminActions">
-                  {row.role === 'admin'
-                    ? <button className="segBtn" onClick={() => patchUser(row.id, { role: 'user' })} disabled={!serverAuth}>{ru ? 'снять админа' : 'demote'}</button>
-                    : <button className="segBtn" onClick={() => patchUser(row.id, { role: 'admin' })} disabled={!serverAuth}>{ru ? 'сделать админом' : 'promote'}</button>}
-                  {row.bannedAt
-                    ? <button className="segBtn" onClick={() => patchUser(row.id, { banned: false })} disabled={!serverAuth}>{ru ? 'разбанить' : 'unban'}</button>
-                    : <button className="segBtn dangerBtn" onClick={() => patchUser(row.id, { banned: true })} disabled={!serverAuth}>{ru ? 'бан' : 'ban'}</button>}
-                </span>
+        {tab === 'users' && (
+          <>
+            <input
+              className="fieldInput"
+              placeholder={ru ? 'Поиск по нику…' : 'Search by username…'}
+              value={userQuery}
+              onChange={(event) => setUserQuery(event.target.value)}
+              style={{ maxWidth: 260 }}
+            />
+            {users.length > 0 && (
+              <div className="adminTable">
+                <div className="adminRow head">
+                  <span>{tr(lang, 'username')}</span><span>Role</span><span>{ru ? 'W/L' : 'W/L'}</span>
+                  <span>{ru ? 'Карты' : 'Maps'}</span><span>{ru ? 'Создан' : 'Created'}</span><span>{tr(lang, 'settings')}</span>
+                </div>
+                {users.map((row) => (
+                  <div key={row.id} className={`adminRow${row.bannedAt ? ' banned' : ''}`}>
+                    <span title={row.id}>
+                      {row.username}
+                      {row.telegram ? ' ✈' : ''}
+                      {row.bannedAt ? <span className="dim" title={new Date(row.bannedAt).toLocaleString()}> · {ru ? 'бан' : 'banned'}</span> : null}
+                    </span>
+                    <span className="dim">{row.role}</span>
+                    <span>{row.wins}/{row.losses}</span>
+                    <span>{row.mapCount}</span>
+                    <span className="dim">{new Date(row.createdAt).toLocaleDateString()}</span>
+                    <span className="adminActions">
+                      {row.role === 'admin'
+                        ? <button className="segBtn" onClick={() => patchUser(row.id, { role: 'user' })} disabled={!serverAuth}>{ru ? 'снять админа' : 'demote'}</button>
+                        : <button className="segBtn" onClick={() => patchUser(row.id, { role: 'admin' })} disabled={!serverAuth}>{ru ? 'админ' : 'promote'}</button>}
+                      {row.bannedAt
+                        ? <button className="segBtn" onClick={() => patchUser(row.id, { banned: false })} disabled={!serverAuth}>{ru ? 'разбанить' : 'unban'}</button>
+                        : <button className="segBtn dangerBtn" onClick={() => { if (window.confirm(ru ? `Забанить «${row.username}»?` : `Ban "${row.username}"?`)) void patchUser(row.id, { banned: true }); }} disabled={!serverAuth}>{ru ? 'бан' : 'ban'}</button>}
+                      <button className="segBtn" onClick={() => void resetPassword(row)} disabled={!serverAuth} title={ru ? 'Выдать одноразовый пароль' : 'Issue a temp password'}>
+                        {ru ? 'пароль' : 'passwd'}
+                      </button>
+                    </span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+            {!loading && !unavailable && users.length === 0 && <div className="dim">{ru ? 'Никого не найдено' : 'Nobody found'}</div>}
+          </>
         )}
 
         {tab === 'maps' && maps.length > 0 && (
           <div className="adminTable">
             <div className="adminRow head">
               <span>{tr(lang, 'mapName')}</span><span>{ru ? 'Владелец' : 'Owner'}</span><span>{tr(lang, 'size')}</span>
-              <span>{ru ? 'Статус' : 'Status'}</span><span>{ru ? 'Действия' : 'Actions'}</span>
+              <span>{ru ? 'Партий' : 'Plays'}</span><span>{ru ? 'Статус' : 'Status'}</span><span>{ru ? 'Действия' : 'Actions'}</span>
             </div>
             {maps.map((row) => (
               <div key={row.id} className="adminRow">
                 <span>{row.name}</span>
                 <span className="dim">{row.ownerName ?? '—'}</span>
                 <span>{row.width}×{row.height}</span>
+                <span>{row.playsCount}</span>
                 <span className={`visChip vis-${row.visibility}`}>{row.visibility}</span>
                 <span className="adminActions">
                   {row.visibility !== 'public' && (
@@ -250,17 +334,45 @@ export default function AdminScreen() {
         {tab === 'matches' && matches.length > 0 && (
           <div className="adminTable">
             <div className="adminRow head">
-              <span>ID</span><span>{ru ? 'Режим' : 'Mode'}</span><span>{ru ? 'Статус' : 'Status'}</span><span>{ru ? 'Начат' : 'Started'}</span>
+              <span>ID</span><span>{ru ? 'Режим' : 'Mode'}</span><span>{ru ? 'Игроки' : 'Players'}</span>
+              <span><IconSwords size={11} /> {ru ? 'Победитель' : 'Winner'}</span><span>{ru ? 'Длительность' : 'Duration'}</span><span>{ru ? 'Начат' : 'Started'}</span>
             </div>
-            {matches.map((row) => (
-              <div key={row.id} className="adminRow">
-                <span className="dim" title={row.id}>{row.id.slice(0, 8)}…</span>
-                <span>{row.mode}</span>
-                <span>{row.status}</span>
-                <span className="dim">{new Date(row.startedAt).toLocaleString()}</span>
-              </div>
-            ))}
+            {matches.map((row) => {
+              const duration = row.finishedAt
+                ? Math.max(1, Math.round((new Date(row.finishedAt).getTime() - new Date(row.startedAt).getTime()) / 60000))
+                : null;
+              return (
+                <div key={row.id} className="adminRow">
+                  <span className="dim" title={row.id}>{row.id.slice(0, 8)}…</span>
+                  <span>{row.mode}</span>
+                  <span>{matchPlayerNames(row.players)}</span>
+                  <span>{row.status === 'finished' ? (row.winnerTeam !== null ? `${ru ? 'команда' : 'team'} ${row.winnerTeam}` : '—') : <span className="dim">{row.status}</span>}</span>
+                  <span className="dim">{duration !== null ? `${duration} мин` : '—'}</span>
+                  <span className="dim">{new Date(row.startedAt).toLocaleString()}</span>
+                </div>
+              );
+            })}
           </div>
+        )}
+
+        {tab === 'audit' && (
+          audit.length > 0 ? (
+            <div className="adminTable">
+              <div className="adminRow head">
+                <span>{ru ? 'Когда' : 'When'}</span><span>{ru ? 'Админ' : 'Admin'}</span><span>{ru ? 'Действие' : 'Action'}</span><span>{ru ? 'Объект' : 'Target'}</span>
+              </div>
+              {audit.map((entry) => (
+                <div key={entry.id} className="adminRow">
+                  <span className="dim">{new Date(entry.createdAt).toLocaleString()}</span>
+                  <span>{entry.adminName}</span>
+                  <span>{ACTION_RU[entry.action] ?? entry.action}</span>
+                  <span className="dim">{entry.target || '—'}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            !loading && !unavailable && <div className="dim">{ru ? 'Пока пусто — журнал появится после первых действий' : 'Empty — entries appear after admin actions'}</div>
+          )
         )}
       </div>
     </main>

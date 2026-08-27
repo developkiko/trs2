@@ -16,5 +16,9 @@ class_name = "MatchRoom"
 tag = "v1"
 new_sqlite_classes = ["LobbyDO", "MatchRoom"]
 
+[vars]
+# where finished-match reports are POSTed (HMAC-signed with REALTIME_SECRET)
+WEB_BASE_URL = "https://trs2-web-developkiko-hobby.vercel.app"
+
 # Secret (required): set with
 #   wrangler secret put REALTIME_SECRET   (must equal web AUTH_SECRET)

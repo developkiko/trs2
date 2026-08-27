@@ -14,6 +14,10 @@ export async function GET() {
   const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
   const [users] = await db().select({ value: count() }).from(schema.users);
+  const [usersToday] = await db()
+    .select({ value: count() })
+    .from(schema.users)
+    .where(gte(schema.users.createdAt, dayAgo));
   const [banned] = await db()
     .select({ value: count() })
     .from(schema.users)
@@ -45,6 +49,7 @@ export async function GET() {
 
   return NextResponse.json({
     users: users?.value ?? 0,
+    usersToday: usersToday?.value ?? 0,
     banned: banned?.value ?? 0,
     maps: {
       public: mapsPublic?.value ?? 0,

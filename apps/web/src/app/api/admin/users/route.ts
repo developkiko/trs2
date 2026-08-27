@@ -1,15 +1,17 @@
 import { NextResponse } from 'next/server';
-import { desc, eq, sql } from 'drizzle-orm';
+import { desc, eq, ilike, sql } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { requireAdmin } from '@/lib/admin';
 
 export const runtime = 'nodejs';
 
-export async function GET() {
+export async function GET(request: Request) {
   const guard = await requireAdmin();
   if (!guard.ok) {
     return NextResponse.json({ error: guard.error }, { status: guard.status });
   }
+
+  const q = new URL(request.url).searchParams.get('q')?.trim() ?? '';
 
   const rows = await db()
     .select({
@@ -18,6 +20,7 @@ export async function GET() {
       displayName: schema.users.displayName,
       role: schema.users.role,
       bannedAt: schema.users.bannedAt,
+      telegram: sql<boolean>`${schema.users.telegramId} is not null`,
       createdAt: schema.users.createdAt,
       wins: schema.userStats.wins,
       losses: schema.userStats.losses,
@@ -25,6 +28,7 @@ export async function GET() {
     })
     .from(schema.users)
     .leftJoin(schema.userStats, eq(schema.userStats.userId, schema.users.id))
+    .where(q ? ilike(schema.users.username, `%${q}%`) : undefined)
     .orderBy(desc(schema.users.createdAt))
     .limit(500);
 

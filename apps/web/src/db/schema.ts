@@ -66,3 +66,18 @@ export const userStats = pgTable('user_stats', {
   finished: integer('finished').notNull().default(0),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const adminAudit = pgTable(
+  'admin_audit',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    adminId: uuid('admin_id').references(() => users.id, { onDelete: 'set null' }),
+    adminName: varchar('admin_name', { length: 32 }).notNull(),
+    /** user.role | user.ban | user.unban | user.password_reset | map.visibility | map.delete */
+    action: varchar('action', { length: 40 }).notNull(),
+    target: varchar('target', { length: 96 }).notNull().default(''),
+    meta: jsonb('meta').notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('admin_audit_created_idx').on(table.createdAt)],
+);

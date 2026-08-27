@@ -1,5 +1,6 @@
+import { sql } from 'drizzle-orm';
 import { auth } from '@/auth';
-import { isDbConfigured } from '@/db';
+import { db, isDbConfigured, schema } from '@/db';
 
 export type AdminCheck =
   | { ok: true; userId: string; username: string }
@@ -17,4 +18,47 @@ export async function requireAdmin(): Promise<AdminCheck> {
     return { ok: false, status: 403, error: 'forbidden' };
   }
   return { ok: true, userId: session.user.id, username: session.user.name ?? '' };
+}
+
+/**
+ * Append-only audit of admin mutations. The admin_audit table is created
+ * lazily (CREATE TABLE IF NOT EXISTS) so the feature works without a
+ * migration step on the production database; drizzle schema.ts mirrors it
+ * for typed reads. Audit failures never break the admin action itself.
+ */
+let auditTableReady = false;
+
+export async function recordAdminAction(
+  admin: { userId: string; username: string },
+  action: string,
+  target = '',
+  meta: Record<string, unknown> = {},
+): Promise<void> {
+  try {
+    const database = db();
+    if (!auditTableReady) {
+      await database.execute(sql`
+        create table if not exists admin_audit (
+          id uuid primary key default gen_random_uuid(),
+          admin_id uuid references users(id) on delete set null,
+          admin_name varchar(32) not null,
+          action varchar(40) not null,
+          target varchar(96) not null default '',
+          meta jsonb not null default '{}'::jsonb,
+          created_at timestamptz not null default now()
+        )
+      `);
+      await database.execute(sql`create index if not exists admin_audit_created_idx on admin_audit (created_at)`);
+      auditTableReady = true;
+    }
+    await database.insert(schema.adminAudit).values({
+      adminId: admin.userId,
+      adminName: admin.username,
+      action,
+      target: target.slice(0, 96),
+      meta,
+    });
+  } catch {
+    // audit is best-effort
+  }
 }

@@ -52,3 +52,10 @@ export const IconBurger = ({ size = 14, ...rest }: IconProps) => (
     <path d='M64 96h384v52H64zm0 134h384v52H64zm0 134h384v52H64z' />
   </svg>
 );
+
+/** shield (admin) */
+export const IconShield = ({ size = 14, ...rest }: IconProps) => (
+  <svg viewBox='0 0 512 512' width={size} height={size} fill='currentColor' aria-hidden='true' {...rest}>
+    <path d='M256 32 64 96v128c0 128 84 220 192 256 108-36 192-128 192-256V96L256 32z' />
+  </svg>
+);

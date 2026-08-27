@@ -230,6 +230,8 @@ function sfxTurn(engine: GameEngine): void {
 let aiQueue: AiStep[] = [];
 let aiTimer: ReturnType<typeof setTimeout> | null = null;
 let pingInterval: ReturnType<typeof setInterval> | null = null;
+// hotseat results are reported once per page session
+let hotseatReported = false;
 
 function scheduleAiStep(): void {
   if (aiTimer !== null) clearTimeout(aiTimer);
@@ -1795,6 +1797,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       lockedUnitId: stillLocked ? locked : null,
       version: get().version + 1,
     });
+
+    // record the offline result for the admin stats (fire-and-forget, once);
+    // online finishes are reported by the realtime worker instead
+    if (finished && !get().online && !hotseatReported) {
+      hotseatReported = true;
+      void fetch('/api/matches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mapName: get().map?.name ?? null,
+          winnerTeam: engine.winnerTeam,
+          players: engine.players.map((player) => player.nickname || `P${player.faction + 1}`),
+        }),
+      }).catch(() => undefined);
+    }
   },
 }));
 
