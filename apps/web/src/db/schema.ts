@@ -102,3 +102,9 @@ export const friendships = pgTable(
     index('friendships_addressee_idx').on(table.addresseeId),
   ],
 );
+
+export const siteSettings = pgTable('site_settings', {
+  key: varchar('key', { length: 64 }).primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { CAMPAIGN_NAMES, SKIRMISH_NAMES } from '@trs/shared';
 import { IconCancel, IconShield, IconSwords } from './icons';
+import Toggle from '@/components/ui/Toggle';
 
-type Tab = 'overview' | 'users' | 'maps' | 'matches' | 'audit';
+type Tab = 'overview' | 'users' | 'maps' | 'matches' | 'audit' | 'settings';
 
 interface AdminStats {
   users: number;
@@ -84,6 +85,8 @@ export default function AdminScreen() {
   const [noticeLong, setNoticeLong] = useState(false);
   const [loading, setLoading] = useState(false);
   const [userQuery, setUserQuery] = useState('');
+  const [siteSettings, setSiteSettings] = useState<{ telegramAuth: boolean } | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const load = useCallback(async (which: Tab, search = '') => {
     setLoading(true);
@@ -108,6 +111,11 @@ export default function AdminScreen() {
         const response = await fetch('/api/admin/matches');
         if (response.status === 503) setUnavailable(true);
         else if (response.ok) setMatches((await response.json()).matches ?? []);
+      }
+      if (which === 'settings') {
+        const response = await fetch('/api/admin/site-settings');
+        if (response.status === 503) setUnavailable(true);
+        else if (response.ok) setSiteSettings(await response.json());
       }
       if (which === 'audit') {
         const response = await fetch('/api/admin/audit');
@@ -196,6 +204,26 @@ export default function AdminScreen() {
     }
   };
 
+  const toggleTelegramAuth = async (enabled: boolean) => {
+    setSavingSettings(true);
+    try {
+      const response = await fetch('/api/admin/site-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telegramAuth: enabled }),
+      });
+      if (response.ok) {
+        setSiteSettings({ telegramAuth: enabled });
+        flash(ru ? (enabled ? 'Telegram-авторизация включена' : 'Telegram-авторизация выключена') : enabled ? 'Telegram auth enabled' : 'Telegram auth disabled');
+      } else {
+        const payload = await response.json().catch(() => ({}));
+        flash(`✗ ${payload?.error ?? response.status}`);
+      }
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   const matchPlayerNames = (players: AdminMatch['players']): string => {
     if (!Array.isArray(players)) return '—';
     return players
@@ -234,6 +262,7 @@ export default function AdminScreen() {
             ['maps', ru ? 'Карты' : 'Maps'],
             ['matches', ru ? 'Матчи' : 'Matches'],
             ['audit', ru ? 'Журнал' : 'Audit'],
+            ['settings', ru ? 'Настройки сайта' : 'Site settings'],
           ] as Array<[Tab, string]>).map(([key, label]) => (
             <button key={key} className={`segBtn${tab === key ? ' on' : ''}`} onClick={() => setTab(key)}>
               {label}
@@ -385,6 +414,21 @@ export default function AdminScreen() {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {tab === 'settings' && (
+          <div className="friendSection">
+            <div className="settingsRow">
+              <span>
+                {ru ? 'Авторизация/регистрация через Telegram' : 'Telegram sign-in / registration'}
+                <div className="dim">{ru
+                  ? 'Скрывает кнопку Telegram на входе и в профиле и блокирует привязку/мини-приложение. Действует сразу, без передеплоя.'
+                  : 'Hides the Telegram button on login/profile and blocks linking and the mini app. Applies instantly, no redeploy.'}</div>
+              </span>
+              <Toggle checked={Boolean(siteSettings?.telegramAuth)} disabled={savingSettings} onChange={(value) => void toggleTelegramAuth(value)} />
+            </div>
+            {!serverAuth && <div className="dim">{ru ? 'Требуется база данных' : 'Requires the database'}</div>}
           </div>
         )}
 

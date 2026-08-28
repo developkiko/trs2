@@ -3,7 +3,7 @@ import Credentials from 'next-auth/providers/credentials';
 import { eq } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import { db, isDbConfigured, schema } from '@/db';
-import { verifyTelegramWidget, verifyTelegramInitData, telegramBotConfigured } from '@/lib/telegram';
+import { verifyTelegramWidget, verifyTelegramInitData, telegramAuthEnabled } from '@/lib/telegram';
 
 const ARGON_OPTS = {
   memoryCost: 19456,
@@ -111,7 +111,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         query: { label: 'Widget query string', type: 'text' },
       },
       async authorize(credentials) {
-        if (!isDbConfigured() || !telegramBotConfigured()) return null;
+        if (!isDbConfigured() || !(await telegramAuthEnabled())) return null;
         const query = String(credentials?.query ?? '');
         if (!query) return null;
         const params = new URLSearchParams(query);
@@ -128,7 +128,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         initData: { label: 'Mini App initData', type: 'text' },
       },
       async authorize(credentials) {
-        if (!isDbConfigured() || !telegramBotConfigured()) return null;
+        if (!isDbConfigured() || !(await telegramAuthEnabled())) return null;
         const initData = String(credentials?.initData ?? '');
         if (!initData) return null;
         const verified = await verifyTelegramInitData(initData, process.env.TELEGRAM_BOT_TOKEN!);

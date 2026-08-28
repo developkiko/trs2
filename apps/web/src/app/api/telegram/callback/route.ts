@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { signIn } from '@/auth';
 import { isDbConfigured } from '@/db';
-import { telegramBotConfigured } from '@/lib/telegram';
+import { telegramAuthEnabled } from '@/lib/telegram';
 
 export const runtime = 'nodejs';
 
@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
  * telegram-widget credentials provider, then redirect to /menu.
  */
 export async function GET(request: Request) {
-  if (!isDbConfigured() || !telegramBotConfigured()) {
+  if (!isDbConfigured() || !(await telegramAuthEnabled())) {
     return NextResponse.redirect(new URL('/?telegram=unavailable', request.url));
   }
   const url = new URL(request.url);

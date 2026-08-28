@@ -104,6 +104,21 @@ export function telegramBotConfigured(): boolean {
   return Boolean(process.env.TELEGRAM_BOT_TOKEN);
 }
 
+/**
+ * Master switch for ALL Telegram auth (widget login, registration, account
+ * linking, TMA initData login). Reads the admin-managed site setting;
+ * defaults to on when the bot token is configured.
+ */
+export async function telegramAuthEnabled(): Promise<boolean> {
+  if (!telegramBotConfigured()) return false;
+  try {
+    const { getSiteSetting } = await import('@/lib/site-settings');
+    return await getSiteSetting<boolean>('telegramAuth', true);
+  } catch {
+    return true;
+  }
+}
+
 export function telegramBotUsername(): string {
   return process.env.TELEGRAM_BOT_USERNAME ?? '';
 }

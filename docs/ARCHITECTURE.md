@@ -41,7 +41,7 @@
   (друзья/заявки/поиск), `icons.tsx`.
 - `lib/gameStore.ts` — **главный zustand-стор** (~1.8k строк: сессия, сетап, локальный матч,
   онлайн-сессия, сейвы, настройки, интенты). Кандидат на разбиение (см. STATUS).
-- `lib/saves.ts`, `lib/realtimeWs.ts`, `lib/social.ts` (friendships+avatar, ленивая схема),
+- `lib/saves.ts`, `lib/realtimeWs.ts`, `lib/social.ts` (friendships+avatar, ленивая схема), `lib/site-settings.ts` (runtime-рубильники, напр. telegramAuth),
   `lib/editorStore.ts`, `lib/sound.ts` — выделенные модули.
 - `db/` — схема Drizzle (users, cloud maps, matches, userStats, adminAudit, friendships).
 - Инпут канваса: ЛКМ — выбор/ход/покупка в замке, ПКМ — инспект юнита / **отмена сетки и отката хода**,

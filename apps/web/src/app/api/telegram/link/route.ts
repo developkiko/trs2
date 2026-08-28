@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { db, isDbConfigured, schema } from '@/db';
 import { auth } from '@/auth';
-import { verifyTelegramWidget, telegramBotConfigured } from '@/lib/telegram';
+import { verifyTelegramWidget, telegramAuthEnabled } from '@/lib/telegram';
 
 export const runtime = 'nodejs';
 
@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
  * Body: { query: "<widget data-check params>" }
  */
 export async function POST(request: Request) {
-  if (!isDbConfigured() || !telegramBotConfigured()) {
+  if (!isDbConfigured() || !(await telegramAuthEnabled())) {
     return NextResponse.json({ error: 'telegram-unavailable' }, { status: 503 });
   }
   const session = await auth();

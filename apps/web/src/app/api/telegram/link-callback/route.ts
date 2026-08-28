@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { db, isDbConfigured, schema } from '@/db';
 import { auth } from '@/auth';
-import { verifyTelegramWidget, telegramBotConfigured } from '@/lib/telegram';
+import { verifyTelegramWidget, telegramAuthEnabled } from '@/lib/telegram';
 
 export const runtime = 'nodejs';
 
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   );
 
-  if (!isDbConfigured() || !telegramBotConfigured()) return fail('telegram unavailable');
+  if (!isDbConfigured() || !(await telegramAuthEnabled())) return fail('telegram unavailable');
   const session = await auth();
   if (!session?.user?.id) return fail('unauthorized');
 
