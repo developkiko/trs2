@@ -12,7 +12,7 @@
 | `ADMIN_PASSWORD` | `QWEzxc123!@#` | сразу |
 | `DATABASE_URL` | строка из Neon (пул соединений, `...pooler...?sslmode=require`) | после создания Neon |
 | `NEXT_PUBLIC_REALTIME_URL` | `https://the-real-skirmish-realtime.<твой-subdomain>.workers.dev` | после деплоя воркера |
-| `TELEGRAM_BOT_TOKEN` | токен от @BotFather | опционально |
+| `TELEGRAM_BOT_TOKEN` | токен от @BotFather (сейчас: @therealskirmish_bot, задан в Vercel production) | опционально |
 | `TELEGRAM_BOT_USERNAME` | имя бота без @ | опционально |
 
 Без `DATABASE_URL` сайт работает в демо-режиме (вход admin, хотсит, ИИ,

@@ -29,3 +29,7 @@ dist/
 /inf.txt
 .gstack/
 .dev.vars
+
+.vercel
+.env*
+bot.txt
