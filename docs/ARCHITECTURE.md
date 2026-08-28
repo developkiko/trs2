@@ -32,15 +32,18 @@
 
 ### apps/web (`src/`)
 - `app/` — роуты Next: `page.tsx` (загрузчик+переключатель экранов), `api/*` (auth, admin, maps,
-  profile, realtime/token, telegram, health), `tma/` (Telegram Mini App).
+  profile (+avatar), friends, users/search, matches (+report), realtime/token, telegram, health),
+  `tma/` (Telegram Mini App).
 - `components/` — экраны: `LoginScreen`, `MainMenu`, `SetupScreen` (сетап боя + сейвы),
   `OnlineScreen` (лобби), `GameScreen` (канвас + инпут), `Hud`, `ActionPanel` (действия+инфо-строки),
   `BuyModal`, `UnitInfoModal`/`TileInfoModal`, `GameMenuModal`, `VictoryOverlay`,
-  `EditorScreen`, `AdminScreen`, `MenuScreens` (настройки/профиль), `icons.tsx`.
+  `EditorScreen`, `AdminScreen`, `MenuScreens` (настройки/профиль+аватар), `FriendsPanel`
+  (друзья/заявки/поиск), `icons.tsx`.
 - `lib/gameStore.ts` — **главный zustand-стор** (~1.8k строк: сессия, сетап, локальный матч,
   онлайн-сессия, сейвы, настройки, интенты). Кандидат на разбиение (см. STATUS).
-- `lib/saves.ts`, `lib/realtimeWs.ts`, `lib/editorStore.ts`, `lib/sound.ts` — выделенные модули.
-- `db/` — схема Drizzle (users, cloud maps, profiles).
+- `lib/saves.ts`, `lib/realtimeWs.ts`, `lib/social.ts` (friendships+avatar, ленивая схема),
+  `lib/editorStore.ts`, `lib/sound.ts` — выделенные модули.
+- `db/` — схема Drizzle (users, cloud maps, matches, userStats, adminAudit, friendships).
 - Инпут канваса: ЛКМ — выбор/ход/покупка в замке, ПКМ — инспект юнита / **отмена сетки и отката хода**,
   dbl-tap — завершить ход юнита, wheel/pinch — зум, drag — панорама.
 

@@ -17,7 +17,6 @@
 | `apps/web/public/assets` | Арт/карты/метаданные из jar оригинала | `docs/ARCHITECTURE.md` §Ассеты |
 | `docs/` | ARCHITECTURE / GAME-RULES / STATUS | — |
 | `PLAN.md`, `DEPLOY.md` | Историч. план проекта и env-переменные | env смотреть там |
-
 ## Команды (Git Bash, Windows)
 
 ```bash
@@ -58,6 +57,11 @@ node apps/web/scripts/gen-movelab.cjs   # + прогнать packages/engine tes
   Ctrl+Shift+R. В `/public` не должно быть битых ссылок из manifest (прекэш падает на 404).
 - **Дебаг в браузере**: `window.__trs` (zustand-стор, read-only) и `window.__renderer` (камера).
 - Язык интерфейса RU/EN (`packages/shared/src/localization.ts`), дефолт RU.
+- **Соц-схема без миграций**: `lib/social.ts` лениво создаёт `friendships` и колонку `users.avatar`
+  (raw SQL). `avatar` НЕ добавлен в drizzle schema.ts специально — иначе полные select-ы в auth
+  упадут до создания колонки. Читай/пиши аватар только через хелперы `getAvatar`/`setAvatar`.
+- **После КАЖДОГО изменения: коммит + пуш + обновить этот файл и `docs/STATUS.md`.** Так задано
+  владельцем проекта — не заканчивать работу без этого.
 
 ## Статус
 

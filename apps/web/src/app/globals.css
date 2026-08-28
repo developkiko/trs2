@@ -1444,6 +1444,95 @@ svg {
   color: #8fdc8f;
 }
 
+/* ---------------------------------------------------------------- profile + friends */
+
+.profileHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.profileHeadName {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.profileUsername {
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff2bd;
+}
+
+.avatar {
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(210, 180, 110, 0.5);
+  flex-shrink: 0;
+  image-rendering: auto;
+}
+
+.avatarEmpty {
+  display: inline-grid;
+  place-items: center;
+  background: linear-gradient(#5a4329, #2c2117);
+  color: var(--parchment-dim);
+  font-weight: 800;
+}
+
+.friendsPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(210, 180, 110, 0.2);
+}
+
+.friendsTitle {
+  font-size: 14px;
+  color: #fff2bd;
+  margin: 0;
+}
+
+.friendSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.friendSectionTitle {
+  font-size: 12px;
+  color: var(--parchment-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.friendRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid rgba(210, 180, 110, 0.25);
+  border-radius: 8px;
+}
+
+.friendName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.friendActions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
 /* ---------------------------------------------------------------- toggle */
 
 .toggle {
