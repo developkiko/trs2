@@ -26,7 +26,7 @@
 - **UI/UX**: логотип, кастомный курсор (меню/модалки), золотой скроллбар, фэнтези-иконки,
   стабильные инфо-строки панели, шапки нейтральным замкам, плоский снежный фон.
 - **PWA**: manifest + иконки + serwist-прекэш (офлайн-игра после первой загрузки).
-- **Telegram-бот**: @therealskirmish_bot подключён (env TELEGRAM_BOT_TOKEN/TELEGRAM_BOT_USERNAME в Vercel production; в preview не заданы). Login Widget требует /setdomain в BotFather (ручной шаг).
+- **Telegram-бот**: @therealskirmish_bot подключён (env TELEGRAM_BOT_TOKEN/TELEGRAM_BOT_USERNAME в Vercel production; в preview не заданы). Login Widget требует /setdomain в BotFather (ручной шаг): нужны ОБА домена — trs2-web.vercel.app и trs2-web-developkiko-hobby.vercel.app (Kiko добавил пока только первый 28.08). Привязка в профиле теперь через официальный виджет (telegram-widget.js, data-auth-url=/api/telegram/link-callback) + поллинг статуса в профиле; самодельный oauth-попап убран.
 - **Карта «Move Lab» (s12)** для визуальной проверки правил (доки: GAME-RULES.md).
 
 ## Не сделано (осознанно или в очереди)

@@ -1440,6 +1440,16 @@ svg {
   background: rgba(210, 180, 110, 0.3);
 }
 
+.tgWidgetWrap {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+
+.tgWidgetWrap iframe {
+  border: none;
+}
+
 .tgLinked {
   color: #8fdc8f;
 }

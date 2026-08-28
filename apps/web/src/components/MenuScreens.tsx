@@ -36,6 +36,7 @@ export function ProfileScreen() {
   const [tg, setTg] = useState<{ id: number; username: string | null } | null | 'loading' | 'unavailable'>('loading');
   const [tgBot, setTgBot] = useState('');
   const [linkNote, setLinkNote] = useState('');
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [avatarNote, setAvatarNote] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -98,15 +99,30 @@ export function ProfileScreen() {
     }
   };
 
-  const openLinkWidget = () => {
-    const bot = tgBot;
-    const origin = window.location.origin;
-    window.open(
-      `https://oauth.telegram.org/auth?bot_id=&origin=${encodeURIComponent(origin)}&bot_username=${encodeURIComponent(bot)}&request_access=write&return_to=${encodeURIComponent(`${origin}/api/telegram/link-callback`)}`,
-      'telegram-login',
-      'width=500,height=600,menubar=no,toolbar=no',
-    );
-    setLinkNote(ru ? 'После подтверждения в окне Telegram обнови профиль' : 'After confirming in the Telegram window, refresh the profile');
+  /** After the widget click, poll the profile until Telegram gets linked. */
+  const startLinkPoll = () => {
+    setLinkNote(ru ? 'Подтверди вход в окне Telegram (сообщение-подтверждение придёт в чат с @Telegram)' : 'Confirm in the Telegram window (a confirmation message will arrive in the @Telegram chat)');
+    if (pollRef.current) clearInterval(pollRef.current);
+    let attempts = 0;
+    pollRef.current = setInterval(async () => {
+      attempts += 1;
+      try {
+        const response = await fetch('/api/profile');
+        if (response.ok) {
+          const data = await response.json();
+          if (data?.user?.telegram) {
+            if (pollRef.current) clearInterval(pollRef.current);
+            setTg({ id: data.user.telegram.id, username: data.user.telegram.username });
+            setLinkNote(ru ? 'Telegram привязан' : 'Telegram linked');
+          }
+        }
+      } catch {
+        // keep polling
+      }
+      if (attempts > 40 && pollRef.current) {
+        clearInterval(pollRef.current);
+      }
+    }, 2500);
   };
 
   const stats = profile?.stats;
@@ -150,7 +166,17 @@ export function ProfileScreen() {
           {tg === 'unavailable' && <span className="dim">—</span>}
           {tg && typeof tg === 'object' && <span className="tgLinked">✓ @{tg.username ?? tg.id}</span>}
           {tg === null && tgBot && (
-            <button className="segBtn" onClick={openLinkWidget}>{ru ? 'Привязать' : 'Link'}</button>
+            <div className="tgWidgetWrap" onClick={startLinkPoll}>
+              <script
+                async
+                src="https://telegram.org/js/telegram-widget.js?22"
+                data-telegram-login={tgBot}
+                data-size="large"
+                data-radius="8"
+                data-auth-url="/api/telegram/link-callback"
+                data-request-access="write"
+              />
+            </div>
           )}
           {tg === null && !tgBot && <span className="dim">{ru ? 'бот не настроен' : 'bot not configured'}</span>}
         </div>
