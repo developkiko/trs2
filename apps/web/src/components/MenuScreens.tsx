@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import SettingsPanel from '@/components/SettingsPanel';
 import TgLoginButton from '@/components/TgLoginButton';
+import { IconStar } from './icons';
 import FriendsPanel, { Avatar } from '@/components/FriendsPanel';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { sound } from '@/lib/sound';
@@ -28,6 +29,14 @@ interface ProfileData {
   mapCount: number;
 }
 
+function pluralDays(n: number): string {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return 'день';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'дня';
+  return 'дней';
+}
+
 export function ProfileScreen() {
   const lang = useGameStore((state) => state.lang);
   const user = useGameStore((state) => state.user);
@@ -39,6 +48,7 @@ export function ProfileScreen() {
   const [linkNote, setLinkNote] = useState('');
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [profile, setProfile] = useState<ProfileData | null>(null);
+  const [supporter, setSupporter] = useState<{ active: boolean; daysLeft: number; supporterUntil: string | null; history: Array<{ id: string; amountUsd: number; createdAt: string; grantsDays: number }> } | null>(null);
   const [avatarNote, setAvatarNote] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -60,6 +70,11 @@ export function ProfileScreen() {
         }
       })
       .catch(() => setTg('unavailable'));
+
+    fetch('/api/support')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => setSupporter(payload?.supporter ?? null))
+      .catch(() => setSupporter(null));
 
     function setTgBotState() {
       fetch('/api/telegram/config')
@@ -161,6 +176,27 @@ export function ProfileScreen() {
           </div>
         )}
         {avatarNote && <div className="savedNote">{avatarNote}</div>}
+        {supporter?.active && (
+          <div className="supporterBadge">
+            <IconStar size={13} />
+            <span>
+              {ru ? 'Поддержавший' : 'Supporter'} · {ru ? 'ещё' : 'for'} {supporter.daysLeft} {ru ? pluralDays(supporter.daysLeft) : supporter.daysLeft === 1 ? 'day' : 'days'}
+              {supporter.supporterUntil ? ` (${new Date(supporter.supporterUntil).toLocaleDateString()})` : ''}
+            </span>
+          </div>
+        )}
+        {supporter && supporter.history.length > 0 && (
+          <div className="supportHistory">
+            <div className="friendSectionTitle">{ru ? 'История пополнений' : 'Donation history'}</div>
+            {supporter.history.slice(0, 10).map((entry) => (
+              <div key={entry.id} className="historyRow">
+                <span className="historyAmount">${entry.amountUsd.toFixed(2)}</span>
+                <span className="dim">{new Date(entry.createdAt).toLocaleDateString()}</span>
+                <span className="dim historyDays">{ru ? `+${entry.grantsDays} ${pluralDays(entry.grantsDays)}` : `+${entry.grantsDays}d`}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="settingsRow">
           <span>Telegram</span>
           {tg === 'loading' && <span className="dim">…</span>}

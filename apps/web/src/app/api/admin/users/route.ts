@@ -20,6 +20,7 @@ export async function GET(request: Request) {
       displayName: schema.users.displayName,
       role: schema.users.role,
       bannedAt: schema.users.bannedAt,
+      supporterUntil: sql<string | null>`(select max(d.created_at + make_interval(days => d.grants_days)) from donations d where d.user_id = ${schema.users.id})`,
       telegram: sql<boolean>`${schema.users.telegramId} is not null`,
       createdAt: schema.users.createdAt,
       wins: schema.userStats.wins,

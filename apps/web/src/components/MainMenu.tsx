@@ -1,6 +1,7 @@
 'use client';
 
 import { tr, useGameStore } from '@/lib/gameStore';
+import { IconHeart } from './icons';
 
 export default function MainMenu() {
   const lang = useGameStore((state) => state.lang);
@@ -33,6 +34,9 @@ export default function MainMenu() {
         </button>
         <button className="menuButton" onClick={() => setScreen('profile')}>
           {tr(lang, 'profile')}
+        </button>
+        <button className="menuButton supportButton" onClick={() => setScreen('support')}>
+          <IconHeart size={15} /> {lang === 'ru' ? 'Поддержать' : 'Support'}
         </button>
         {user?.role === 'admin' && (
           <button className="menuButton adminButton" onClick={() => setScreen('admin')}>

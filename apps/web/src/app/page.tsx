@@ -11,6 +11,7 @@ import EditorScreen from '@/components/EditorScreen';
 import OnlineScreen from '@/components/OnlineScreen';
 import { SettingsScreen, ProfileScreen } from '@/components/MenuScreens';
 import AdminScreen from '@/components/AdminScreen';
+import SupportScreen from '@/components/SupportScreen';
 
 export default function Page() {
   const screen = useGameStore((state) => state.screen);
@@ -57,6 +58,8 @@ export default function Page() {
       return <SettingsScreen />;
     case 'profile':
       return <ProfileScreen />;
+    case 'support':
+      return <SupportScreen />;
     case 'admin':
       return <AdminScreen />;
     default:

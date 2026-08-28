@@ -23,7 +23,7 @@ import { realtimeWebSocketUrl } from './realtimeWs';
 
 export type { SaveRecord };
 
-export type Screen = 'loading' | 'login' | 'menu' | 'setup' | 'game' | 'settings' | 'profile' | 'admin' | 'editor' | 'online';
+export type Screen = 'loading' | 'login' | 'menu' | 'setup' | 'game' | 'settings' | 'profile' | 'admin' | 'editor' | 'online' | 'support';
 
 export interface SessionUser {
   username: string;

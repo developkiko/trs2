@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { CAMPAIGN_NAMES, SKIRMISH_NAMES } from '@trs/shared';
-import { IconCancel, IconShield, IconSwords } from './icons';
+import { IconCancel, IconShield, IconStar, IconSwords } from './icons';
 import Toggle from '@/components/ui/Toggle';
 
 type Tab = 'overview' | 'users' | 'maps' | 'matches' | 'audit' | 'settings';
@@ -17,6 +17,7 @@ interface AdminStats {
 }
 
 interface AdminUser {
+  supporterUntil: string | null;
   id: string;
   username: string;
   displayName: string | null;
@@ -183,6 +184,34 @@ export default function AdminScreen() {
     }
   };
 
+  const grantDonation = async (row: AdminUser) => {
+    const amountInput = window.prompt(ru ? 'Сумма пополнения $ (например 10):' : 'Donation amount in USD (e.g. 10):', '10');
+    if (amountInput === null) return;
+    const amountUsd = Number(amountInput);
+    if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+      flash('✗ ' + (ru ? 'некорректная сумма' : 'invalid amount'));
+      return;
+    }
+    const daysInput = window.prompt(ru ? 'Сколько дней статуса дать (по умолчанию 30 за каждые $10):' : 'Days of status to grant (default 30 per $10):', String(Math.max(1, Math.round((amountUsd / 10) * 30))));
+    if (daysInput === null) return;
+    const grantsDays = Number(daysInput);
+    if (!Number.isInteger(grantsDays) || grantsDays <= 0) {
+      flash('✗ ' + (ru ? 'некорректное число дней' : 'invalid days'));
+      return;
+    }
+    const response = await fetch('/api/admin/users/' + row.id + '/donations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amountUsd, grantsDays }),
+    });
+    if (response.ok) {
+      flash(ru ? ('Пополнение ' + row.username + ': $' + amountUsd + ' / ' + grantsDays + ' дн.') : ('Donation ' + row.username + ': $' + amountUsd + ' / ' + grantsDays + 'd'));
+      await load('users', userQuery);
+    } else {
+      const payload = await response.json().catch(() => ({}));
+      flash('✗ ' + (payload?.error ?? response.status));
+    }
+  };
   const patchMap = async (id: string, visibility: string) => {
     const response = await fetch(`/api/admin/maps/${id}`, {
       method: 'PATCH',
@@ -307,6 +336,11 @@ export default function AdminScreen() {
                       {row.username}
                       {row.telegram ? ' ✈' : ''}
                       {row.bannedAt ? <span className="dim" title={new Date(row.bannedAt).toLocaleString()}> · {ru ? 'бан' : 'banned'}</span> : null}
+                      {row.supporterUntil && new Date(row.supporterUntil) > new Date() && (
+                        <span className="supporterChip" title={new Date(row.supporterUntil).toLocaleString()}>
+                          <IconStar size={10} /> {ru ? 'поддержал' : 'supporter'}
+                        </span>
+                      )}
                     </span>
                     <span className="dim">{row.role}</span>
                     <span>{row.wins}/{row.losses}</span>
@@ -319,6 +353,9 @@ export default function AdminScreen() {
                       {row.bannedAt
                         ? <button className="segBtn" onClick={() => patchUser(row.id, { banned: false })} disabled={!serverAuth}>{ru ? 'разбанить' : 'unban'}</button>
                         : <button className="segBtn dangerBtn" onClick={() => { if (window.confirm(ru ? `Забанить «${row.username}»?` : `Ban "${row.username}"?`)) void patchUser(row.id, { banned: true }); }} disabled={!serverAuth}>{ru ? 'бан' : 'ban'}</button>}
+                      <button className="segBtn" onClick={() => void grantDonation(row)} disabled={!serverAuth} title={ru ? 'Отметить пополнение ($10 = 30 дней)' : 'Record a donation ($10 = 30 days)'}>
+                        {ru ? 'донат' : 'donate'}
+                      </button>
                       <button className="segBtn" onClick={() => void resetPassword(row)} disabled={!serverAuth} title={ru ? 'Выдать одноразовый пароль' : 'Issue a temp password'}>
                         {ru ? 'пароль' : 'passwd'}
                       </button>
