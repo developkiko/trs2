@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
+import TgLoginButton from './TgLoginButton';
 
 export default function LoginScreen() {
   const lang = useGameStore((state) => state.lang);
@@ -101,15 +102,7 @@ export default function LoginScreen() {
         {serverAuth && tgEnabled && tgBot && (
           <>
             <div className="tgDivider"><span>или</span></div>
-            <script
-              async
-              src="https://telegram.org/js/telegram-widget.js?22"
-              data-telegram-login={tgBot}
-              data-size="large"
-              data-radius="8"
-              data-auth-url="/api/telegram/callback"
-              data-request-access="write"
-            />
+            <TgLoginButton bot={tgBot} authPath="/api/telegram/callback" />
           </>
         )}
         <button className="langButton" onClick={() => useGameStore.getState().setLang(lang === 'ru' ? 'en' : 'ru')}>

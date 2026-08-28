@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import SettingsPanel from '@/components/SettingsPanel';
+import TgLoginButton from '@/components/TgLoginButton';
 import FriendsPanel, { Avatar } from '@/components/FriendsPanel';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { sound } from '@/lib/sound';
@@ -166,16 +167,8 @@ export function ProfileScreen() {
           {tg === 'unavailable' && <span className="dim">—</span>}
           {tg && typeof tg === 'object' && <span className="tgLinked">✓ @{tg.username ?? tg.id}</span>}
           {tg === null && tgBot && (
-            <div className="tgWidgetWrap" onClick={startLinkPoll}>
-              <script
-                async
-                src="https://telegram.org/js/telegram-widget.js?22"
-                data-telegram-login={tgBot}
-                data-size="large"
-                data-radius="8"
-                data-auth-url="/api/telegram/link-callback"
-                data-request-access="write"
-              />
+            <div onClick={startLinkPoll}>
+              <TgLoginButton bot={tgBot} authPath="/api/telegram/link-callback" />
             </div>
           )}
           {tg === null && !tgBot && <span className="dim">{ru ? 'бот не настроен' : 'bot not configured'}</span>}
