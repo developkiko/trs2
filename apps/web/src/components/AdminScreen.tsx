@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { CAMPAIGN_NAMES, SKIRMISH_NAMES } from '@trs/shared';
 import { IconCancel, IconShield, IconStar, IconSwords } from './icons';
+import { Avatar } from './FriendsPanel';
 import Toggle from '@/components/ui/Toggle';
 
 type Tab = 'overview' | 'users' | 'maps' | 'matches' | 'audit' | 'settings';
@@ -17,6 +18,8 @@ interface AdminStats {
 }
 
 interface AdminUser {
+  balanceUsd: number;
+  totalDonatedUsd: number;
   supporterUntil: string | null;
   id: string;
   username: string;
@@ -86,6 +89,7 @@ export default function AdminScreen() {
   const [noticeLong, setNoticeLong] = useState(false);
   const [loading, setLoading] = useState(false);
   const [userQuery, setUserQuery] = useState('');
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [siteSettings, setSiteSettings] = useState<{ telegramAuth: boolean } | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -184,6 +188,58 @@ export default function AdminScreen() {
     }
   };
 
+  const changeAccountType = async (row: AdminUser, type: 'normal' | 'supporter' | 'admin') => {
+    const current: 'normal' | 'supporter' | 'admin' = row.role === 'admin' ? 'admin' : (row.supporterUntil && new Date(row.supporterUntil) > new Date() ? 'supporter' : 'normal');
+    if (current === type) return;
+    const revoke = (current === 'admin' && type !== 'admin') || (current === 'supporter' && type === 'normal');
+    if (revoke && !window.confirm(ru
+      ? 'Снять текущий статус у ' + row.username + '?'
+      : 'Revoke the current status from ' + row.username + '?')) return;
+    setBusyUserId(row.id);
+    try {
+      const response = await fetch('/api/admin/users/' + row.id, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountType: type }),
+      });
+      if (response.ok) {
+        await load('users', userQuery);
+      } else {
+        const payload = await response.json().catch(() => ({}));
+        flash('✗ ' + (payload?.error ?? response.status));
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const adjustBalance = async (row: AdminUser, sign: 1 | -1) => {
+    const input = window.prompt(ru ? (sign > 0 ? 'Начислить $:' : 'Снять $ (укажи сумму):') : (sign > 0 ? 'Credit $:' : 'Debit $ (amount):'), '5');
+    if (input === null) return;
+    const amount = Number(input);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      flash('✗ ' + (ru ? 'некорректная сумма' : 'invalid amount'));
+      return;
+    }
+    setBusyUserId(row.id);
+    try {
+      const response = await fetch('/api/admin/users/' + row.id + '/balance', {
+        method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deltaUsd: sign * amount }),
+      });
+      if (response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        flash(ru ? ('Баланс ' + row.username + ': $' + (payload?.balanceUsd ?? '?')) : ('Balance ' + row.username + ': $' + (payload?.balanceUsd ?? '?')));
+        await load('users', userQuery);
+      } else {
+        const payload = await response.json().catch(() => ({}));
+        flash('✗ ' + (payload?.error ?? response.status));
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  };
   const grantDonation = async (row: AdminUser) => {
     const amountInput = window.prompt(ru ? 'Сумма пополнения $ (например 10):' : 'Donation amount in USD (e.g. 10):', '10');
     if (amountInput === null) return;
@@ -326,48 +382,63 @@ export default function AdminScreen() {
             />
             {users.length > 0 && (
               <div className="adminTable">
-                <div className="adminRow head">
-                  <span>{tr(lang, 'username')}</span><span>Role</span><span>{ru ? 'W/L' : 'W/L'}</span>
-                  <span>{ru ? 'Карты' : 'Maps'}</span><span>{ru ? 'Создан' : 'Created'}</span><span>{tr(lang, 'settings')}</span>
+                <div className="adminUserRow head">
+                  <span>{tr(lang, 'username')}</span>
+                  <span>{ru ? 'Баланс' : 'Balance'}</span>
+                  <span>W/L</span>
+                  <span>{ru ? 'Карты' : 'Maps'}</span>
+                  <span>{ru ? 'Создан' : 'Created'}</span>
                 </div>
-                {users.map((row) => (
-                  <div key={row.id} className={`adminRow${row.bannedAt ? ' banned' : ''}`}>
-                    <span title={row.id}>
-                      {row.username}
-                      {row.telegram ? ' ✈' : ''}
-                      {row.bannedAt ? <span className="dim" title={new Date(row.bannedAt).toLocaleString()}> · {ru ? 'бан' : 'banned'}</span> : null}
-                      {row.supporterUntil && new Date(row.supporterUntil) > new Date() && (
-                        <span className="supporterChip" title={new Date(row.supporterUntil).toLocaleString()}>
-                          <IconStar size={10} /> {ru ? 'поддержал' : 'supporter'}
+                {users.map((row) => {
+                  const activeType: 'normal' | 'supporter' | 'admin' = row.role === 'admin' ? 'admin' : (row.supporterUntil && new Date(row.supporterUntil) > new Date() ? 'supporter' : 'normal');
+                  const busy = busyUserId === row.id;
+                  return (
+                    <div key={row.id} className={`adminUserRow${row.bannedAt ? ' banned' : ''}`}>
+                      <div className="adminUserInfo">
+                        <span className="adminUserName" title={row.id}>
+                          {row.username}
+                          {row.telegram ? ' ✈' : ''}
+                          {row.supporterUntil && new Date(row.supporterUntil) > new Date() && (
+                            <span className="supporterChip" title={new Date(row.supporterUntil).toLocaleString()}>
+                              <IconStar size={10} /> {ru ? 'поддержал' : 'supporter'}
+                            </span>
+                          )}
+                          {row.bannedAt ? <span className="dim" title={new Date(row.bannedAt).toLocaleString()}> · {ru ? 'бан' : 'banned'}</span> : null}
                         </span>
-                      )}
-                    </span>
-                    <span className="dim">{row.role}</span>
-                    <span>{row.wins}/{row.losses}</span>
-                    <span>{row.mapCount}</span>
-                    <span className="dim">{new Date(row.createdAt).toLocaleDateString()}</span>
-                    <span className="adminActions">
-                      {row.role === 'admin'
-                        ? <button className="segBtn" onClick={() => patchUser(row.id, { role: 'user' })} disabled={!serverAuth}>{ru ? 'снять админа' : 'demote'}</button>
-                        : <button className="segBtn" onClick={() => patchUser(row.id, { role: 'admin' })} disabled={!serverAuth}>{ru ? 'админ' : 'promote'}</button>}
-                      {row.bannedAt
-                        ? <button className="segBtn" onClick={() => patchUser(row.id, { banned: false })} disabled={!serverAuth}>{ru ? 'разбанить' : 'unban'}</button>
-                        : <button className="segBtn dangerBtn" onClick={() => { if (window.confirm(ru ? `Забанить «${row.username}»?` : `Ban "${row.username}"?`)) void patchUser(row.id, { banned: true }); }} disabled={!serverAuth}>{ru ? 'бан' : 'ban'}</button>}
-                      <button className="segBtn" onClick={() => void grantDonation(row)} disabled={!serverAuth} title={ru ? 'Отметить пополнение ($10 = 30 дней)' : 'Record a donation ($10 = 30 days)'}>
-                        {ru ? 'донат' : 'donate'}
-                      </button>
-                      <button className="segBtn" onClick={() => void resetPassword(row)} disabled={!serverAuth} title={ru ? 'Выдать одноразовый пароль' : 'Issue a temp password'}>
-                        {ru ? 'пароль' : 'passwd'}
-                      </button>
-                    </span>
-                  </div>
-                ))}
+                        <span className="balanceCell">
+                          <span className="balanceValue">${row.balanceUsd.toFixed(2)}</span>
+                          <button className="segBtn balanceBtn" disabled={busy || !serverAuth} title={ru ? 'Начислить' : 'Credit'} onClick={() => void adjustBalance(row, 1)}>+</button>
+                          <button className="segBtn balanceBtn" disabled={busy || !serverAuth} title={ru ? 'Снять' : 'Debit'} onClick={() => void adjustBalance(row, -1)}>−</button>
+                          {row.totalDonatedUsd > 0 && (
+                            <span className="dim" title={ru ? 'Всего пополнено' : 'Total donated'}>Σ ${row.totalDonatedUsd.toFixed(2)}</span>
+                          )}
+                        </span>
+                        <span>{row.wins}/{row.losses}</span>
+                        <span>{row.mapCount}</span>
+                        <span className="dim">{new Date(row.createdAt).toLocaleDateString()}</span>
+                      </div>
+                      <div className="adminUserControls">
+                        <span className="typeGroup">
+                          <button className={`segBtn${activeType === 'normal' ? ' on' : ''}`} disabled={busy || !serverAuth} onClick={() => void changeAccountType(row, 'normal')}>{ru ? 'обычный' : 'normal'}</button>
+                          <button className={`segBtn${activeType === 'supporter' ? ' on' : ''}`} disabled={busy || !serverAuth} onClick={() => void changeAccountType(row, 'supporter')}>{ru ? 'поддержавший' : 'supporter'}</button>
+                          <button className={`segBtn${activeType === 'admin' ? ' on' : ''}`} disabled={busy || !serverAuth} onClick={() => void changeAccountType(row, 'admin')}>admin</button>
+                        </span>
+                        <span className="adminActions">
+                          {row.bannedAt
+                            ? <button className="segBtn" disabled={busy || !serverAuth} onClick={() => void patchUser(row.id, { banned: false })}>{ru ? 'разбанить' : 'unban'}</button>
+: <button className="segBtn dangerBtn" disabled={busy || !serverAuth} onClick={() => { if (window.confirm(ru ? ('Забанить ' + row.username + '?') : ('Ban ' + row.username + '?'))) void patchUser(row.id, { banned: true }); }}>{ru ? 'бан' : 'ban'}</button>}
+                          <button className="segBtn" disabled={busy || !serverAuth} onClick={() => void grantDonation(row)} title={ru ? 'Отметить пополнение ($10 = 30 дней)' : 'Record a donation ($10 = 30 days)'}>{ru ? 'донат' : 'donate'}</button>
+                          <button className="segBtn" disabled={busy || !serverAuth} onClick={() => void resetPassword(row)} title={ru ? 'Выдать одноразовый пароль' : 'Issue a temp password'}>{ru ? 'пароль' : 'passwd'}</button>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
             {!loading && !unavailable && users.length === 0 && <div className="dim">{ru ? 'Никого не найдено' : 'Nobody found'}</div>}
           </>
         )}
-
         {tab === 'maps' && (
           <div className="adminNotice">
             {ru

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { recordAdminAction, requireAdmin } from '@/lib/admin';
+import { ensureSupporterSchema } from '@/lib/supporters';
 import { hashPassword } from '@/auth';
 
 export const runtime = 'nodejs';
@@ -24,7 +25,7 @@ export async function PATCH(request: Request, { params }: Params) {
   }
   const { id } = await params;
 
-  let body: { role?: string; banned?: boolean } | null = null;
+  let body: { role?: string; banned?: boolean; accountType?: string } | null = null;
   try {
     body = await request.json();
   } catch {
@@ -33,12 +34,46 @@ export async function PATCH(request: Request, { params }: Params) {
   if (!body) return NextResponse.json({ error: 'bad-json' }, { status: 400 });
 
   const patch: Record<string, unknown> = { updatedAt: new Date() };
-  if (body.role === 'user' || body.role === 'admin') patch.role = body.role;
-  if (typeof body.banned === 'boolean') patch.bannedAt = body.banned ? new Date() : null;
+  let action = '';
+  if (body.accountType) {
+    // unified account-type switching: normal | supporter | admin
+    if (!['normal', 'supporter', 'admin'].includes(body.accountType)) {
+      return NextResponse.json({ error: 'invalid-account-type' }, { status: 400 });
+    }
+    if (id === guard.userId && body.accountType !== 'admin') {
+      return NextResponse.json({ error: 'cannot-demote-self' }, { status: 400 });
+    }
+    await ensureSupporterSchema();
+    if (body.accountType === 'admin') {
+      patch.role = 'admin';
+      action = 'user.type_admin';
+    } else {
+      patch.role = 'user';
+      if (body.accountType === 'normal') {
+        await db().execute(sql`update users set supporter_until = null where id = ${id}`);
+        action = 'user.type_normal';
+      } else {
+        // supporter: grant 30 days if not already active (existing time carries over)
+        await db().execute(sql`
+          update users
+          set supporter_until = greatest(coalesce(supporter_until, now()), now()) + make_interval(days => 30)
+          where id = ${id}
+        `);
+        action = 'user.type_supporter';
+      }
+    }
+  } else {
+    if (body.role === 'user' || body.role === 'admin') patch.role = body.role;
+    if (typeof body.banned === 'boolean') patch.bannedAt = body.banned ? new Date() : null;
 
-  // guard: never demote or ban yourself
-  if (id === guard.userId && (patch.role === 'user' || patch.bannedAt)) {
-    return NextResponse.json({ error: 'cannot-modify-self' }, { status: 400 });
+    // guard: never demote or ban yourself
+    if (id === guard.userId && (patch.role === 'user' || patch.bannedAt)) {
+      return NextResponse.json({ error: 'cannot-modify-self' }, { status: 400 });
+    }
+    action = patch.role === 'admin' ? 'user.promote'
+      : patch.role === 'user' ? 'user.demote'
+      : patch.bannedAt ? 'user.ban'
+      : 'user.unban';
   }
 
   const updated = await db()
@@ -51,10 +86,6 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   const user = updated[0];
-  const action = patch.role === 'admin' ? 'user.promote'
-    : patch.role === 'user' ? 'user.demote'
-    : patch.bannedAt ? 'user.ban'
-    : 'user.unban';
   await recordAdminAction(guard, action, user.username, { userId: id });
   return NextResponse.json({ ok: true, user });
 }

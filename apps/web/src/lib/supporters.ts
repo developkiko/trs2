@@ -32,6 +32,7 @@ export async function ensureSupporterSchema(): Promise<void> {
   )`);
   await db().execute(sql`create index if not exists donations_user_idx on donations (user_id)`);
   await db().execute(sql`alter table users add column if not exists supporter_until timestamptz`);
+  await db().execute(sql`alter table users add column if not exists balance_usd numeric(10, 2) not null default 0`);
   supporterSchemaReady = true;
 }
 
@@ -124,3 +125,22 @@ export const DONATE_LINKS: Array<{ platform: string; url: string | null; note?: 
   { platform: 'Boosty', url: null, note: 'скоро' },
   { platform: 'Patreon', url: null, note: 'скоро' },
 ];
+
+/** Internal wallet balance (USD). Admin-managed for now; payment webhooks later. */
+export async function getBalance(userId: string): Promise<number> {
+  await ensureSupporterSchema();
+  const result = await db().execute<{ balance_usd: string | number | null }>(
+    sql`select balance_usd from users where id = ${userId} limit 1`,
+  );
+  const raw = result.rows[0]?.balance_usd;
+  return raw === null || raw === undefined ? 0 : Number(raw);
+}
+
+/** Apply a signed delta to the balance (admin credit/debit). */
+export async function adjustBalance(userId: string, deltaUsd: number): Promise<number> {
+  await ensureSupporterSchema();
+  const result = await db().execute<{ balance_usd: string | number }>(
+    sql`update users set balance_usd = coalesce(balance_usd, 0) + ${deltaUsd}, updated_at = now() where id = ${userId} returning balance_usd`,
+  );
+  return Number(result.rows[0]?.balance_usd ?? 0);
+}

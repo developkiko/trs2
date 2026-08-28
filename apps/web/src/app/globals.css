@@ -1537,10 +1537,98 @@ svg {
   font-weight: 600;
 }
 
-.friendActions {
+.adminUserControls {
   display: flex;
-  gap: 6px;
   align-items: center;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+}
+
+.adminUserRow .typeGroup {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.adminUserName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.balanceCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.balanceValue {
+  font-weight: 700;
+  color: var(--gold-bright);
+  min-width: 58px;
+}
+
+.balanceBtn {
+  width: 24px;
+  min-height: 24px;
+  padding: 0;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.adminUserRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(210, 180, 110, 0.2);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.adminUserRow.head {
+  padding: 6px 12px;
+  border-color: rgba(210, 180, 110, 0.45);
+  color: var(--parchment-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.adminUserRow.head {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+.adminUserInfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  min-width: 0;
+}
+
+.adminUserInfo > .adminUserName {
+  flex: 1 1 160px;
+}
+
+@media (max-width: 560px) {
+  .adminUserInfo {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .adminUserControls .adminActions {
+    flex-wrap: wrap;
+  }
 }
 
 /* ---------------------------------------------------------------- support / supporters */

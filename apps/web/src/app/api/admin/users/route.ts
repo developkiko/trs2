@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { desc, eq, ilike, sql } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { requireAdmin } from '@/lib/admin';
+import { ensureSupporterSchema } from '@/lib/supporters';
 
 export const runtime = 'nodejs';
 
@@ -12,6 +13,7 @@ export async function GET(request: Request) {
   }
 
   const q = new URL(request.url).searchParams.get('q')?.trim() ?? '';
+  await ensureSupporterSchema().catch(() => undefined);
 
   const rows = await db()
     .select({
@@ -20,7 +22,9 @@ export async function GET(request: Request) {
       displayName: schema.users.displayName,
       role: schema.users.role,
       bannedAt: schema.users.bannedAt,
-      supporterUntil: sql<string | null>`(select max(d.created_at + make_interval(days => d.grants_days)) from donations d where d.user_id = ${schema.users.id})`,
+      supporterUntil: sql<string | null>`(select supporter_until from users u2 where u2.id = ${schema.users.id})`,
+      balanceUsd: sql<number>`coalesce((select u2.balance_usd from users u2 where u2.id = ${schema.users.id}), 0)`,
+      totalDonatedUsd: sql<number>`coalesce((select sum(d.amount_usd) from donations d where d.user_id = ${schema.users.id}), 0)`,
       telegram: sql<boolean>`${schema.users.telegramId} is not null`,
       createdAt: schema.users.createdAt,
       wins: schema.userStats.wins,
@@ -36,6 +40,8 @@ export async function GET(request: Request) {
   return NextResponse.json({
     users: rows.map((row) => ({
       ...row,
+      balanceUsd: Number(row.balanceUsd ?? 0),
+      totalDonatedUsd: Number(row.totalDonatedUsd ?? 0),
       wins: row.wins ?? 0,
       losses: row.losses ?? 0,
       mapCount: Number(row.mapCount ?? 0),
