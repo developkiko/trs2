@@ -2,16 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { makeEngine, makeMap, T, TILE } from './fixtures';
 
 describe('movement', () => {
-  it('soldier reaches a manhattan-diamond on open grass (range 5)', () => {
+  it('soldier reaches a manhattan-diamond on open grass (range 4)', () => {
     const engine = makeEngine(makeMap(11, 11, { units: [{ type: T.SOLDIER, faction: 0, x: 5, y: 5 }] }));
     const unit = engine.units[0];
     const { reachable } = engine.computeReachable(unit.id);
     let count = 0;
     for (const column of reachable) for (const cell of column) if (cell) count += 1;
-    // range 5 on uniform cost-1 terrain => manhattan disc 61 incl. start; start excluded => 60
-    expect(count).toBe(60);
-    expect(reachable[5][0]).toBe(true);   // 5 north
-    expect(reachable[10][5]).toBe(true);  // 5 east
+    // range 4 on uniform cost-1 terrain => manhattan disc 41 incl. start; start excluded => 40
+    expect(count).toBe(40);
+    expect(reachable[5][1]).toBe(true);   // 4 north
+    expect(reachable[5][0]).toBe(false);  // 5 north is out of range
+    expect(reachable[9][5]).toBe(true);   // 4 east
+    expect(reachable[10][5]).toBe(false); // 5 east is out of range
     expect(reachable[5][5]).toBe(false);  // start excluded
   });
 
@@ -96,7 +98,7 @@ describe('movement', () => {
     soldier.poisonTurns = 2;
     let count = 0;
     for (const column of engine.computeReachable(soldier.id).reachable) for (const cell of column) if (cell) count += 1;
-    expect(count).toBe(60); // same full disc as a healthy soldier
+    expect(count).toBe(40); // same full disc as a healthy soldier
   });
 
   it('path is contiguous, starts at unit position, and respects cost budget', () => {
@@ -146,7 +148,7 @@ describe('movement', () => {
     const crystallReach = engine.computeReachable(crystall.id);
     expect(crystallReach.reachable[6][8]).toBe(true);
     expect(crystallReach.cost[6][8]).toBe(3);
-    expect(crystallReach.reachable[7][8]).toBe(true); // 3 water + 1 grass = 4 = crystall range
+    expect(crystallReach.reachable[7][8]).toBe(true); // 3 water + 1 grass = 4, within crystall range
     expect(crystallReach.cost[7][8]).toBe(4);
   });
 
@@ -158,7 +160,7 @@ describe('movement', () => {
     const unit = engine.units[0];
     const reach = engine.computeReachable(unit.id);
     expect(reach.reachable[6][5]).toBe(false); // mountain wall
-    expect(reach.reachable[7][5]).toBe(false); // no path through the wall (crystall range 4, detour 8)
+    expect(reach.reachable[7][5]).toBe(false); // no path around: the wall spans the whole map
     expect(reach.reachable[5][6]).toBe(true);  // moves freely along the wall
   });
 

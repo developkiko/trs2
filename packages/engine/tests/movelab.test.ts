@@ -7,9 +7,9 @@ import { GameEngine, UNIT_TYPE } from '../src/core/game';
 import { loadTileset, loadUnitDataByType } from './fixtures';
 
 /* Move Lab (s12): the movement regression map shipped with the game.
-   The hero (king, moveRange 5) spawns at (7,7) between two mountain walls:
-   a SINGLE column at x=6 (one mountain is crossable: 3+1=4 <= 5) and a DOUBLE
-   column at x=8..9 (3+3=6 > 5, blocked). Water lane at y=9, forest y=10,
+   The hero (king, moveRange 4) spawns at (7,7) between two mountain walls:
+   a SINGLE column at x=6 (one mountain is crossable: 3+1=4 <= 4) and a DOUBLE
+   column at x=8..9 (3+3=6 > 4, blocked). Water lane at y=9, forest y=10,
    hill y=11, road lane with an ally/enemy pair at y=2. */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const assetsRoot = path.resolve(here, '../../../apps/web/public/assets');
@@ -111,7 +111,7 @@ describe('Move Lab (s12) movement rules', () => {
     expect(cost[9][3]).toBe(2);              // straight over the double mountain wall
     expect(reachable[9][3]).toBe(true);
     expect(cost[11][3]).toBe(4);             // well past it
-    expect(cost[7][9]).toBe(6);              // water 6 tiles away, still reachable (range 7)
+    expect(cost[7][9]).toBe(6);              // water 6 tiles away, still reachable (range 6)
     expect(reachable[7][9]).toBe(true);
   });
 
@@ -121,10 +121,11 @@ describe('Move Lab (s12) movement rules', () => {
     expect(crystall.type).toBe(UNIT_TYPE.CRYSTALL);
     const { cost, reachable } = engine.computeReachable(crystall.id);
     expect(cost[12][9]).toBe(3);             // water costs crystall the full 3 steps
-    expect(reachable[12][9]).toBe(true);     // 3 <= range 4
+    expect(reachable[12][9]).toBe(true);     // 3 <= range 6
     expect(reachable[11][9]).toBe(true);     // one water tile from the side: 1 grass + 3 water = 4
     expect(cost[11][9]).toBe(4);
-    expect(reachable[10][9]).toBe(false);    // second water tile in the lane: 1 + 1 + 3 + 3 > 4
+    expect(reachable[10][9]).toBe(true);     // via the grass row above the lane: 1 + 1 + 3 = 5 <= 6
+    expect(reachable[9][9]).toBe(false);     // third water tile in the lane: 1 + 1 + 3 + 3 = 8 > 6
     // move it between the mountain walls: mountains are impassable for crystall
     crystall.x = 7; crystall.y = 4;
     const walls = engine.computeReachable(crystall.id);
