@@ -41,6 +41,7 @@ export default function EditorScreen() {
   const mapList = useGameStore((state) => state.mapList);
   const campaignList = useGameStore((state) => state.campaignList);
   const userMaps = useGameStore((state) => state.userMaps);
+  const cloudMaps = useGameStore((state) => state.cloudMaps);
   const serverAuth = useGameStore((state) => state.serverAuth);
   const user = useGameStore((state) => state.user);
   const setScreen = useGameStore((state) => state.setScreen);
@@ -53,6 +54,7 @@ export default function EditorScreen() {
   const openNew = useEditorStore((state) => state.openNew);
   const openOfficial = useEditorStore((state) => state.openOfficial);
   const openUser = useEditorStore((state) => state.openUser);
+  const openCloud = useEditorStore((state) => state.openCloud);
   const setName = useEditorStore((state) => state.setName);
   const resize = useEditorStore((state) => state.resize);
   const setFaction = useEditorStore((state) => state.setFaction);
@@ -220,6 +222,11 @@ export default function EditorScreen() {
       const states = JSON.parse(raw) as Array<Parameters<typeof openUser>[0]>;
       const found = states.find((state) => state.mapId === value);
       if (found) openUser(found);
+      return;
+    }
+    if (value.startsWith('cloud:')) {
+      const entry = cloudMaps.find((candidate) => candidate.id === value);
+      if (entry?.map) openCloud(entry.map, { mine: entry.mine, visibility: entry.visibility });
     }
   };
 
@@ -257,6 +264,11 @@ export default function EditorScreen() {
   };
 
   const play = () => {
+    if (isCloud) {
+      // the cloud map is already in the store — play it without cloning
+      useGameStore.getState().openSetup(editor.mapId);
+      return;
+    }
     const state = normalizedSave();
     const id = saveUserMap(state);
     useGameStore.getState().openSetup(id);
@@ -264,7 +276,10 @@ export default function EditorScreen() {
 
   const factions = ['blue', 'red', 'green', 'black', 'yellow', 'violet'];
   const isAdmin = user?.role === 'admin';
-  const readOnly = editor.mapId.startsWith('official:') && !isAdmin;
+  const isCloud = editor.mapId.startsWith('cloud:');
+  const cloudEditable = !isCloud || Boolean(editor.cloudMine) || isAdmin;
+  const readOnly = (editor.mapId.startsWith('official:') && !isAdmin) || (isCloud && !cloudEditable);
+  const activeCloud = isCloud ? cloudMaps.find((entry) => entry.id === editor.mapId) : undefined;
 
   return (
     <main className="menuShell wide editorShell">
@@ -278,6 +293,16 @@ export default function EditorScreen() {
             <optgroup label="— Campaign —">
               {campaignList.map((map) => <option key={map.id} value={`official:${map.id}`}>{map.name}</option>)}
             </optgroup>
+            {cloudMaps.length > 0 && (
+              <optgroup label={lang === 'ru' ? '— Облачные —' : '— Cloud —'}>
+                {cloudMaps.map((entry) => (
+                  <option key={entry.id} value={entry.id}>{entry.name}{entry.mine ? '' : ` · ${entry.visibility}`}</option>
+                ))}
+              </optgroup>
+            )}
+            {isCloud && !activeCloud && (
+              <option value={editor.mapId}>{editor.name} ({editor.cloudVisibility ?? 'private'})</option>
+            )}
             {userStates.length > 0 && (
               <optgroup label="— User —">
                 {userStates.map((state) => <option key={state.mapId} value={state.mapId}>{state.name}</option>)}
@@ -357,16 +382,30 @@ export default function EditorScreen() {
         </div>
 
         <div className="editorFooter">
-          {readOnly && (
+          {editor.mapId.startsWith('official:') && !isAdmin && (
             <span className="editorStatus bad" title="">
               {lang === 'ru' ? 'официальная карта — редактирование только для админа; клонируй свою копию' : 'official map — admin-editable only; clone your own copy'}
             </span>
           )}
+          {isCloud && !cloudEditable && (
+            <span className="editorStatus bad">
+              {lang === 'ru' ? 'чужая приватная карта — только просмотр (клон в мои карты доступен)' : "someone else's private map — view only (clone is available)"}
+            </span>
+          )}
           <button className="menuButton compact" onClick={() => { openNew(); }}>{tr(lang, 'create')}</button>
-          <button className="menuButton compact" onClick={save} disabled={readOnly || (!dirty && editor.mapId !== 'new')}>{tr(lang, 'save')}</button>
+          {!isCloud && (
+            <button className="menuButton compact" onClick={save} disabled={readOnly || (!dirty && editor.mapId !== 'new')}>{tr(lang, 'save')}</button>
+          )}
           <button className="menuButton compact" onClick={cloneMap} title={lang === 'ru' ? 'Клонировать в мои карты' : 'Clone into my maps'}>⧉</button>
           {serverAuth && user && (
-            <button className="menuButton compact" onClick={saveCloud} disabled={!validation.playable}>☁</button>
+            <button
+              className="menuButton compact"
+              onClick={saveCloud}
+              disabled={!cloudEditable || !validation.playable}
+              title={isCloud
+                ? (lang === 'ru' ? 'Обновить эту облачную карту' : 'Update this cloud map')
+                : (lang === 'ru' ? 'Сохранить в облако (приватной)' : 'Save to cloud (private)')}
+            >☁</button>
           )}
           <button className="menuButton compact" onClick={play} disabled={!validation.playable} title={validation.playable ? '' : validation.issues.join(', ')}>{tr(lang, 'start')} ▶</button>
           <button className="menuButton compact secondary" onClick={download}>↓ JSON</button>

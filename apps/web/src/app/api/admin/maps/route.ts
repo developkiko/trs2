@@ -5,11 +5,13 @@ import { requireAdmin } from '@/lib/admin';
 
 export const runtime = 'nodejs';
 
-export async function GET() {
+export async function GET(request: Request) {
   const guard = await requireAdmin();
   if (!guard.ok) {
     return NextResponse.json({ error: guard.error }, { status: guard.status });
   }
+
+  const withData = new URL(request.url).searchParams.get('data') === '1';
 
   const rows = await db()
     .select({
@@ -20,7 +22,9 @@ export async function GET() {
       visibility: schema.maps.visibility,
       playsCount: schema.maps.playsCount,
       createdAt: schema.maps.createdAt,
+      updatedAt: schema.maps.updatedAt,
       ownerName: schema.users.username,
+      ...(withData ? { data: schema.maps.data } : {}),
     })
     .from(schema.maps)
     .leftJoin(schema.users, eq(schema.users.id, schema.maps.ownerId))

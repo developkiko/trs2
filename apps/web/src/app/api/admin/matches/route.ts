@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { desc } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { requireAdmin } from '@/lib/admin';
 
@@ -20,8 +20,10 @@ export async function GET() {
       winnerTeam: schema.matches.winnerTeam,
       startedAt: schema.matches.startedAt,
       finishedAt: schema.matches.finishedAt,
+      mapName: schema.maps.name,
     })
     .from(schema.matches)
+    .leftJoin(schema.maps, eq(schema.maps.id, schema.matches.mapId))
     .orderBy(desc(schema.matches.startedAt))
     .limit(200);
 

@@ -34,6 +34,10 @@ export async function GET() {
     .select({ value: count() })
     .from(schema.maps)
     .where(sql`${schema.maps.visibility} = 'official'`);
+  const [mapsToday] = await db()
+    .select({ value: count() })
+    .from(schema.maps)
+    .where(gte(schema.maps.createdAt, dayAgo));
   const [matchesRunning] = await db()
     .select({ value: count() })
     .from(schema.matches)
@@ -55,6 +59,7 @@ export async function GET() {
       public: mapsPublic?.value ?? 0,
       private: mapsPrivate?.value ?? 0,
       official: mapsOfficial?.value ?? 0,
+      today: mapsToday?.value ?? 0,
     },
     matches: {
       running: matchesRunning?.value ?? 0,

@@ -1,7 +1,7 @@
 import { MatchRoom } from './match-room';
 import { LobbyDO } from './lobby';
 import { verifyToken } from './token';
-import { gameData } from './data';
+import { gameData, normalizeInlineMap } from './data';
 
 export { MatchRoom, LobbyDO };
 
@@ -51,16 +51,25 @@ export default {
       return json(list.filter((entry) => entry.phase === 'lobby'));
     }
 
-    // POST /lobbies { token, name, mapId, money, maxUnits, turnSeconds, autoTimer, victoryMode, victoryKills } -> { id }
+    // POST /lobbies { token, name, mapId, map?, money, maxUnits, turnSeconds, autoTimer, victoryMode, victoryKills } -> { id }
+    // `map` carries an inline cloud map ({name,width,height,tilesB64,units}); without it mapId must be a bundled map.
     if (path === '/lobbies' && request.method === 'POST') {
       const body = (await request.json().catch(() => null)) as
-        | { token?: string; name?: string; mapId?: string; money?: number; maxUnits?: number; turnSeconds?: number; autoTimer?: boolean; victoryMode?: string; victoryKills?: number }
+        | { token?: string; name?: string; mapId?: string; map?: unknown; money?: number; maxUnits?: number; turnSeconds?: number; autoTimer?: boolean; victoryMode?: string; victoryKills?: number }
         | null;
       if (!body?.token) return json({ error: 'no-token' }, 401);
       const payload = await verifyToken(body.token, env.REALTIME_SECRET);
       if (!payload) return json({ error: 'invalid-token' }, 401);
-      const mapId = String(body.mapId ?? 's0');
-      if (!gameData.maps[mapId]) return json({ error: 'unknown-map' }, 400);
+
+      let mapId = String(body.mapId ?? 's0');
+      let mapData: ReturnType<typeof normalizeInlineMap> = null;
+      if (body.map !== undefined) {
+        mapData = normalizeInlineMap(body.map);
+        if (!mapData) return json({ error: 'invalid-map' }, 400);
+        if (!/^[0-9a-f-]{8,40}$/i.test(mapId)) mapId = crypto.randomUUID();
+      } else if (!gameData.maps[mapId]) {
+        return json({ error: 'unknown-map' }, 400);
+      }
 
       const victoryMode = (['default', 'kings', 'castles', 'both'] as const).includes(body.victoryMode as never)
         ? (body.victoryMode as 'default' | 'kings' | 'castles' | 'both')
@@ -76,6 +85,7 @@ export default {
             matchId,
             name: String(body.name ?? `${payload.name}'s match`).slice(0, 40),
             mapId,
+            mapData,
             money: Math.max(100, Math.min(200000, Number(body.money ?? 1000))),
             maxUnits: Math.max(5, Math.min(200, Number(body.maxUnits ?? 20))),
             turnSeconds: Math.max(0, Math.min(600, Number(body.turnSeconds ?? 120))),

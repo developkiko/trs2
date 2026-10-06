@@ -2,13 +2,15 @@ import { DurableObject } from 'cloudflare:workers';
 import { GameEngine, Rng, planSingleUnitStep } from '@trs/engine';
 import type { AiStep, EngineResult } from '@trs/engine';
 import { snapshotToWire, wireToSnapshot, type WireSnapshot } from '@trs/shared';
-import { getMap, getTileset, getUnitDataByType, gameData } from './data';
+import { decodeInlineMap, getMap, getTileset, getUnitDataByType, gameData, type InlineMap } from './data';
 import { verifyToken } from './token';
 
 interface RoomConfig {
   matchId: string;
   name: string;
   mapId: string;
+  /** inline (cloud) map when the lobby was created with one; null = bundled map by mapId */
+  mapData: InlineMap | null;
   money: number;
   maxUnits: number;
   turnSeconds: number;
@@ -318,6 +320,17 @@ export class MatchRoom extends DurableObject {
     await this.reportToLobby();
   }
 
+  /** Bundled map by id, or the inline cloud map carried by the lobby config. */
+  private resolveMap(): ReturnType<typeof getMap> {
+    if (!this.config) return null;
+    return getMap(this.config.mapId) ?? (this.config.mapData ? decodeInlineMap(this.config.mapData) : null);
+  }
+
+  private mapName(): string {
+    if (!this.config) return '?';
+    return gameData.maps[this.config.mapId]?.name ?? this.config.mapData?.name ?? this.config.mapId;
+  }
+
   private async handleStart(meta: WsMeta): Promise<void> {
     if (this.phase !== 'lobby' || !this.config) return;
     if (meta.uid !== this.hostUid) {
@@ -329,7 +342,7 @@ export class MatchRoom extends DurableObject {
       this.broadcast({ t: 'error', code: 'need-two-players' });
       return;
     }
-    const map = getMap(this.config.mapId);
+    const map = this.resolveMap();
     if (!map) {
       this.broadcast({ t: 'error', code: 'map-not-found' });
       return;
@@ -492,7 +505,7 @@ export class MatchRoom extends DurableObject {
       players: this.players.map((player) => ({ uid: player.uid, name: player.name, faction: player.faction, ready: player.faction >= 0 })),
       config: {
         mapId: this.config.mapId,
-        mapName: gameData.maps[this.config.mapId]?.name ?? this.config.mapId,
+        mapName: this.mapName(),
         turnSeconds: this.config.turnSeconds,
         money: this.config.money,
         maxUnits: this.config.maxUnits,
@@ -515,7 +528,7 @@ export class MatchRoom extends DurableObject {
       players: this.players.map((player) => ({ uid: player.uid, name: player.name, faction: player.faction, ready: player.faction >= 0 })),
       config: {
         mapId: this.config.mapId,
-        mapName: gameData.maps[this.config.mapId]?.name ?? this.config.mapId,
+        mapName: this.mapName(),
         turnSeconds: this.config.turnSeconds,
         money: this.config.money,
         maxUnits: this.config.maxUnits,
@@ -609,7 +622,7 @@ export class MatchRoom extends DurableObject {
         body: JSON.stringify({
           id: this.config.matchId,
           name: this.config.name,
-          mapName: gameData.maps[this.config.mapId]?.name ?? this.config.mapId,
+          mapName: this.mapName(),
           hostName: this.players.find((player) => player.uid === this.hostUid)?.name ?? '?',
           players: seated,
           maxPlayers: MAX_SEATS,

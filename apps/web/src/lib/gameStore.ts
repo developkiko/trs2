@@ -16,7 +16,8 @@ import {
   type SkirmishMap,
 } from '@trs/shared';
 import { ABILITIES } from '@trs/shared';
-import { USER_MAPS_KEY, type EditorState } from './editorStore';
+import { USER_MAPS_KEY, useEditorStore, type EditorState } from './editorStore';
+import { cloudDataToMap } from './mapPreview';
 import { sound } from './sound';
 import { loadSaves, persistSaves, appendSave } from './saves';
 import { realtimeWebSocketUrl } from './realtimeWs';
@@ -158,6 +159,7 @@ interface GameStoreState {
   logoutServer(): Promise<void>;
   saveUserMapFromEditor(state: EditorState): string;
   saveCloudMapFromEditor(state: EditorState): Promise<{ ok: boolean; id?: string; error?: string }>;
+  openCloudMapInEditor(cloudId: string): Promise<boolean>;
   deleteUserMap(id: string): void;
   openSetup(mapId: string): void;
   updateSetup(patch: Partial<BattleSetup>): void;
@@ -749,7 +751,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       body: JSON.stringify({ uid: localGuestId(), name: get().user?.username }),
     }).then((response) => response.json());
     if (!tokenResult?.token) return { ok: false, error: 'no-token' };
-    const { setup } = get();
+    const { setup, cloudMaps } = get();
+    // cloud maps travel inline: the worker only bundles the official ones
+    let mapId = opts.mapId;
+    let inlineMap: { name: string; width: number; height: number; tilesB64: string; units: Array<{ type: number; faction: number; x: number; y: number }> } | undefined;
+    if (mapId.startsWith('cloud:')) {
+      const entry = cloudMaps.find((candidate) => candidate.id === mapId);
+      if (!entry?.map) return { ok: false, error: 'cloud-map-unavailable' };
+      inlineMap = {
+        name: entry.name,
+        width: entry.map.width,
+        height: entry.map.height,
+        tilesB64: bytesToBase64(entry.map.tiles),
+        units: entry.map.units,
+      };
+      mapId = mapId.slice('cloud:'.length);
+    }
     try {
       const response = await fetch(`${get().realtimeUrl()}/lobbies`, {
         method: 'POST',
@@ -757,7 +774,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         body: JSON.stringify({
           token: tokenResult.token,
           name: opts.name,
-          mapId: opts.mapId,
+          mapId,
+          map: inlineMap,
           turnSeconds: opts.turnSeconds,
           money: setup?.money ?? opts.money,
           maxUnits: setup?.maxUnits ?? opts.maxUnits,
@@ -1238,17 +1256,36 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const { user, serverAuth } = get();
     if (!serverAuth || !user) return { ok: false, error: 'unauthorized' };
     const tilesB64 = bytesToBase64(new Uint8Array(state.tiles));
+    const payload = {
+      name: state.name || 'My Map',
+      width: state.width,
+      height: state.height,
+      tilesB64,
+      units: state.units.map((unit) => ({ type: unit.type, faction: unit.faction, x: unit.x, y: unit.y })),
+    };
     try {
+      // cloud map open in the editor: update the SAME row (owner — own endpoint,
+      // admin — admin endpoint, incl. other players' maps)
+      if (state.mapId.startsWith('cloud:')) {
+        const cloudId = state.mapId.slice('cloud:'.length);
+        const endpoint = state.cloudMine ? `/api/maps/${cloudId}` : `/api/admin/maps/${cloudId}`;
+        if (!state.cloudMine && user.role !== 'admin') return { ok: false, error: 'not-allowed' };
+        const response = await fetch(endpoint, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          return { ok: false, error: data?.error ?? 'save-failed' };
+        }
+        set({ cloudMaps: await fetchCloudMaps() });
+        return { ok: true, id: cloudId };
+      }
       const response = await fetch('/api/maps', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: state.name || 'My Map',
-          width: state.width,
-          height: state.height,
-          tilesB64,
-          units: state.units.map((unit) => ({ type: unit.type, faction: unit.faction, x: unit.x, y: unit.y })),
-        }),
+        body: JSON.stringify(payload),
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
@@ -1259,6 +1296,30 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return { ok: true, id: data.id };
     } catch {
       return { ok: false, error: 'network' };
+    }
+  },
+
+  async openCloudMapInEditor(cloudId) {
+    const { user, cloudMaps } = get();
+    const bare = cloudId.startsWith('cloud:') ? cloudId.slice('cloud:'.length) : cloudId;
+    const known = cloudMaps.find((entry) => entry.id === `cloud:${bare}`);
+    if (known?.map) {
+      useEditorStore.getState().openCloud(known.map, { mine: known.mine, visibility: known.visibility });
+      set({ screen: 'editor' });
+      return true;
+    }
+    // not in the public/mine list (someone else's private map) — admin fetch
+    if (user?.role !== 'admin') return false;
+    try {
+      const response = await fetch(`/api/admin/maps/${bare}`);
+      if (!response.ok) return false;
+      const row = await response.json();
+      const map = cloudDataToMap(`cloud:${row.id}`, row.name, row.width, row.height, row.data);
+      useEditorStore.getState().openCloud(map, { mine: false, visibility: row.visibility });
+      set({ screen: 'editor' });
+      return true;
+    } catch {
+      return false;
     }
   },
 
@@ -1784,6 +1845,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mapName: get().map?.name ?? null,
+          mapId: get().setup?.mapId?.startsWith('cloud:') ? get().setup?.mapId?.slice('cloud:'.length) : null,
           winnerTeam: engine.winnerTeam,
           players: engine.players.map((player) => player.nickname || `P${player.faction + 1}`),
         }),

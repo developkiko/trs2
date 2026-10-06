@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
-import { CAMPAIGN_NAMES, SKIRMISH_NAMES } from '@trs/shared';
+import { CAMPAIGN_NAMES, SKIRMISH_NAMES, type SkirmishMap } from '@trs/shared';
 import { IconCancel, IconShield, IconStar, IconSwords } from './icons';
 import { Avatar } from './FriendsPanel';
 import Toggle from '@/components/ui/Toggle';
+import { cloudDataToMap, drawMapPreview } from '@/lib/mapPreview';
+import { useEditorStore } from '@/lib/editorStore';
 
 type Tab = 'overview' | 'users' | 'maps' | 'matches' | 'audit' | 'settings';
 
@@ -13,7 +15,7 @@ interface AdminStats {
   users: number;
   usersToday: number;
   banned: number;
-  maps: { public: number; private: number; official: number };
+  maps: { public: number; private: number; official: number; today: number };
   matches: { running: number; finished: number; today: number };
 }
 
@@ -41,7 +43,9 @@ interface AdminMap {
   visibility: string;
   playsCount: number;
   createdAt: string;
+  updatedAt?: string;
   ownerName: string | null;
+  data?: { tilesB64: string; units?: Array<{ type: number; faction: number; x: number; y: number }> };
 }
 
 interface AdminMatch {
@@ -52,6 +56,7 @@ interface AdminMatch {
   winnerTeam: number | null;
   startedAt: string;
   finishedAt: string | null;
+  mapName?: string | null;
 }
 
 interface AuditEntry {
@@ -68,15 +73,108 @@ const ACTION_RU: Record<string, string> = {
   'user.ban': 'бан игрока',
   'user.unban': 'разбан игрока',
   'user.password_reset': 'сброс пароля',
+  'user.avatar_reset': 'сброс аватара',
   'map.visibility': 'видимость карты',
+  'map.update': 'правка карты',
   'map.delete': 'удаление карты',
 };
+
+/** Live canvas thumbnail of a map (real tile art + unit sprites). */
+function AdminMapThumb({ map }: { map: SkirmishMap }) {
+  const assets = useGameStore((state) => state.assets);
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !assets) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    canvas.width = map.width * 24;
+    canvas.height = map.height * 24;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawMapPreview(ctx, assets, map);
+  }, [assets, map]);
+  const fit = 148 / Math.max(map.width, 1);
+  const fitH = 96 / Math.max(map.height, 1);
+  const scale = Math.max(0.6, Math.min(fit, fitH, 3));
+  return (
+    <canvas
+      ref={ref}
+      className="adminMapThumb"
+      style={{ width: Math.round(map.width * 24 * scale), height: Math.round(map.height * 24 * scale) }}
+      aria-label={map.name}
+    />
+  );
+}
+
+/** Cloud-map card: live thumbnail + metadata + moderation actions. */
+function AdminCloudCard({ row, ru, lang, serverAuth, onVisibility, onDelete, onEdit }: {
+  row: AdminMap;
+  ru: boolean;
+  lang: string;
+  serverAuth: boolean;
+  onVisibility: (id: string, visibility: string) => void;
+  onDelete: (id: string, name: string) => void;
+  onEdit: (row: AdminMap) => void;
+}) {
+  const map = useMemo(
+    () => (row.data ? cloudDataToMap(`cloud:${row.id}`, row.name, row.width, row.height, row.data) : null),
+    [row],
+  );
+  return (
+    <div className="adminMapCard">
+      <div className="adminMapThumbBox">
+        {map ? <AdminMapThumb map={map} /> : <div className="adminMapThumb empty" />}
+      </div>
+      <div className="adminMapMeta">
+        <span className="adminMapName" title={row.name}>{row.name}</span>
+        <span className="dim" title={row.id}>{row.ownerName ?? '—'}</span>
+        <span className="dim">{row.width}×{row.height} · {ru ? 'партий' : 'plays'}: {row.playsCount}</span>
+        <span className="dim">{new Date(row.updatedAt ?? row.createdAt).toLocaleDateString()}</span>
+        <span className={`visChip vis-${row.visibility}`}>{row.visibility}</span>
+      </div>
+      <div className="adminMapActions">
+        {row.visibility !== 'public' && (
+          <button className="segBtn" disabled={!serverAuth} title={ru ? 'Все смогут выбрать' : 'Everyone can pick it'} onClick={() => onVisibility(row.id, 'public')}>{ru ? 'опубликовать' : 'publish'}</button>
+        )}
+        {row.visibility !== 'official' && (
+          <button className="segBtn" disabled={!serverAuth} title={ru ? 'Как встроенная (выбирается всегда)' : 'Bundled-like (always listed)'} onClick={() => onVisibility(row.id, 'official')}>{ru ? 'официальная' : 'official'}</button>
+        )}
+        {row.visibility !== 'private' && (
+          <button className="segBtn" disabled={!serverAuth} onClick={() => onVisibility(row.id, 'private')}>{ru ? 'скрыть' : 'hide'}</button>
+        )}
+        <button className="segBtn" disabled={!serverAuth} title={ru ? 'Открыть в редакторе' : 'Open in the editor'} onClick={() => onEdit(row)}>{ru ? 'правка' : 'edit'}</button>
+        <button className="segBtn dangerBtn" disabled={!serverAuth} title={lang === 'ru' ? 'Удалить' : 'Delete'} onClick={() => onDelete(row.id, row.name)}><IconCancel size={11} /></button>
+      </div>
+    </div>
+  );
+}
+
+/** Bundled-map card: thumbnail + open in the editor (admin paints, saves to his own copies/cloud). */
+function AdminBuiltinCard({ map, ru, onEdit }: { map: SkirmishMap; ru: boolean; onEdit: (map: SkirmishMap) => void }) {
+  return (
+    <div className="adminMapCard builtin">
+      <div className="adminMapThumbBox">
+        <AdminMapThumb map={map} />
+      </div>
+      <div className="adminMapMeta">
+        <span className="adminMapName" title={map.name}>{map.name}</span>
+        <span className="dim">{map.width}×{map.height} · {ru ? 'встроена' : 'bundled'}</span>
+      </div>
+      <div className="adminMapActions">
+        <button className="segBtn" title={ru ? 'Открыть в редакторе' : 'Open in the editor'} onClick={() => onEdit(map)}>{ru ? 'в редактор' : 'edit'}</button>
+      </div>
+    </div>
+  );
+}
 
 export default function AdminScreen() {
   const lang = useGameStore((state) => state.lang);
   const user = useGameStore((state) => state.user);
   const serverAuth = useGameStore((state) => state.serverAuth);
   const setScreen = useGameStore((state) => state.setScreen);
+  const mapList = useGameStore((state) => state.mapList);
+  const campaignList = useGameStore((state) => state.campaignList);
+  const builtinMaps = useMemo(() => [...mapList, ...campaignList], [mapList, campaignList]);
 
   const [tab, setTab] = useState<Tab>('overview');
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -85,6 +183,7 @@ export default function AdminScreen() {
   const [matches, setMatches] = useState<AdminMatch[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [unavailable, setUnavailable] = useState(false);
+  const [loadError, setLoadError] = useState<{ tab: Tab; code: number } | null>(null);
   const [notice, setNotice] = useState('');
   const [noticeLong, setNoticeLong] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -92,40 +191,46 @@ export default function AdminScreen() {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [siteSettings, setSiteSettings] = useState<{ telegramAuth: boolean } | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [mapFilter, setMapFilter] = useState<'all' | 'public' | 'private' | 'official'>('all');
+  const [mapQuery, setMapQuery] = useState('');
 
   const load = useCallback(async (which: Tab, search = '') => {
     setLoading(true);
     setUnavailable(false);
+    setLoadError(null);
+    const fetchOr = async (path: string): Promise<Response | null> => {
+      const response = await fetch(path);
+      if (response.status === 503) {
+        setUnavailable(true);
+        return null;
+      }
+      if (!response.ok) setLoadError({ tab: which, code: response.status });
+      return response;
+    };
     try {
       if (which === 'overview') {
-        const response = await fetch('/api/admin/stats');
-        if (response.status === 503) setUnavailable(true);
-        else if (response.ok) setStats(await response.json());
+        const response = await fetchOr('/api/admin/stats');
+        if (response?.ok) setStats(await response.json());
       }
       if (which === 'users') {
-        const response = await fetch(`/api/admin/users${search ? `?q=${encodeURIComponent(search)}` : ''}`);
-        if (response.status === 503) setUnavailable(true);
-        else if (response.ok) setUsers((await response.json()).users ?? []);
+        const response = await fetchOr(`/api/admin/users${search ? `?q=${encodeURIComponent(search)}` : ''}`);
+        if (response?.ok) setUsers((await response.json()).users ?? []);
       }
       if (which === 'maps') {
-        const response = await fetch('/api/admin/maps');
-        if (response.status === 503) setUnavailable(true);
-        else if (response.ok) setMaps((await response.json()).maps ?? []);
+        const response = await fetchOr('/api/admin/maps?data=1');
+        if (response?.ok) setMaps((await response.json()).maps ?? []);
       }
       if (which === 'matches') {
-        const response = await fetch('/api/admin/matches');
-        if (response.status === 503) setUnavailable(true);
-        else if (response.ok) setMatches((await response.json()).matches ?? []);
+        const response = await fetchOr('/api/admin/matches');
+        if (response?.ok) setMatches((await response.json()).matches ?? []);
       }
       if (which === 'settings') {
-        const response = await fetch('/api/admin/site-settings');
-        if (response.status === 503) setUnavailable(true);
-        else if (response.ok) setSiteSettings(await response.json());
+        const response = await fetchOr('/api/admin/site-settings');
+        if (response?.ok) setSiteSettings(await response.json());
       }
       if (which === 'audit') {
-        const response = await fetch('/api/admin/audit');
-        if (response.status === 503) setUnavailable(true);
-        else if (response.ok) setAudit((await response.json()).entries ?? []);
+        const response = await fetchOr('/api/admin/audit');
+        if (response?.ok) setAudit((await response.json()).entries ?? []);
       }
     } catch {
       setUnavailable(true);
@@ -289,6 +394,32 @@ export default function AdminScreen() {
     }
   };
 
+  const editCloudMap = async (row: AdminMap) => {
+    const opened = await useGameStore.getState().openCloudMapInEditor(row.id);
+    if (opened) flash(lang === 'ru' ? 'Карта открыта в редакторе' : 'Map opened in the editor');
+    else flash(`✗ ${ru ? 'не удалось открыть карту' : 'failed to open the map'}`);
+  };
+
+  const editBuiltinMap = (map: SkirmishMap) => {
+    useEditorStore.getState().openOfficial(map);
+    setScreen('editor');
+  };
+
+  const resetAvatar = async (row: AdminUser) => {
+    if (!window.confirm(ru ? `Сбросить аватар «${row.username}»?` : `Reset avatar for "${row.username}"?`)) return;
+    const response = await fetch(`/api/admin/users/${row.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resetAvatar: true }),
+    });
+    if (response.ok) {
+      flash(ru ? 'Аватар сброшен' : 'Avatar reset');
+    } else {
+      const payload = await response.json().catch(() => ({}));
+      flash(`✗ ${payload?.error ?? response.status}`);
+    }
+  };
+
   const toggleTelegramAuth = async (enabled: boolean) => {
     setSavingSettings(true);
     try {
@@ -361,12 +492,19 @@ export default function AdminScreen() {
         {notice && <div className={`adminNotice${noticeLong ? '' : ' ok'}`}>{notice}</div>}
         {loading && <div className="dim">…</div>}
         {unavailable && <div className="adminNotice">{ru ? 'Данные недоступны без БД' : 'Data unavailable without a database'}</div>}
+        {loadError && loadError.tab === tab && (
+          <div className="adminNotice">
+            {ru
+              ? `Ошибка загрузки (HTTP ${loadError.code}). Если это 401/403 — перезайди в аккаунт (роль обновляется при входе); если 500 — проверь логи.`
+              : `Load failed (HTTP ${loadError.code}). For 401/403 re-login (the role refreshes at sign-in); for 500 check the logs.`}
+          </div>
+        )}
 
         {tab === 'overview' && stats && (
           <div className="adminStats">
             <div className="statCard"><dt>{ru ? 'Игроков' : 'Users'}</dt><dd>{stats.users}</dd><dt>{ru ? `+${stats.usersToday} за сутки` : `+${stats.usersToday} today`}</dt></div>
             <div className="statCard"><dt>{ru ? 'Забанено' : 'Banned'}</dt><dd>{stats.banned}</dd></div>
-            <div className="statCard"><dt>{ru ? 'Карт (публ/прив/офиц)' : 'Maps (pub/priv/off)'}</dt><dd>{stats.maps.public}/{stats.maps.private}/{stats.maps.official}</dd></div>
+            <div className="statCard"><dt>{ru ? 'Карт (публ/прив/офиц)' : 'Maps (pub/priv/off)'}</dt><dd>{stats.maps.public}/{stats.maps.private}/{stats.maps.official}</dd><dt>{ru ? `+${stats.maps.today} за сутки` : `+${stats.maps.today} today`}</dt></div>
             <div className="statCard"><dt>{ru ? 'Матчей (идёт/финиш/сутки)' : 'Matches (run/done/today)'}</dt><dd>{stats.matches.running}/{stats.matches.finished}/{stats.matches.today}</dd></div>
           </div>
         )}
@@ -429,6 +567,7 @@ export default function AdminScreen() {
 : <button className="segBtn dangerBtn" disabled={busy || !serverAuth} onClick={() => { if (window.confirm(ru ? ('Забанить ' + row.username + '?') : ('Ban ' + row.username + '?'))) void patchUser(row.id, { banned: true }); }}>{ru ? 'бан' : 'ban'}</button>}
                           <button className="segBtn" disabled={busy || !serverAuth} onClick={() => void grantDonation(row)} title={ru ? 'Отметить пополнение ($10 = 30 дней)' : 'Record a donation ($10 = 30 days)'}>{ru ? 'донат' : 'donate'}</button>
                           <button className="segBtn" disabled={busy || !serverAuth} onClick={() => void resetPassword(row)} title={ru ? 'Выдать одноразовый пароль' : 'Issue a temp password'}>{ru ? 'пароль' : 'passwd'}</button>
+                          <button className="segBtn" disabled={busy || !serverAuth} onClick={() => void resetAvatar(row)} title={ru ? 'Сбросить аватар (модерация)' : 'Reset avatar (moderation)'}>{ru ? 'аватар✗' : 'avatar✗'}</button>
                         </span>
                       </div>
                     </div>
@@ -440,71 +579,65 @@ export default function AdminScreen() {
           </>
         )}
         {tab === 'maps' && (
-          <div className="adminNotice">
-            {ru
-              ? 'Здесь только облачные карты игроков (сохранённые из редактора). Официальные карты встроены в игру из репозитория и здесь не управляются.'
-              : 'Only player cloud maps (saved from the editor) are listed. Official maps are bundled with the game from the repository and are not managed here.'}
-          </div>
-        )}
-        {tab === 'maps' && !loading && !unavailable && maps.length === 0 && (
-          <div className="dim">{ru ? 'Облачных карт пока нет — игроки ещё не сохраняли карты из редактора' : 'No cloud maps yet — nobody has saved a map from the editor'}</div>
-        )}
-        {tab === 'maps' && maps.length > 0 && (
-          <div className="adminTable">
-            <div className="adminRow head">
-              <span>{tr(lang, 'mapName')}</span><span>{ru ? 'Владелец' : 'Owner'}</span><span>{tr(lang, 'size')}</span>
-              <span>{ru ? 'Партий' : 'Plays'}</span><span>{ru ? 'Статус' : 'Status'}</span><span>{ru ? 'Действия' : 'Actions'}</span>
+          <>
+            <div className="mapsControls">
+              <select className="fieldInput selectInput" value={mapFilter} onChange={(event) => setMapFilter(event.target.value as typeof mapFilter)}>
+                <option value="all">{ru ? 'Все видимости' : 'All visibilities'}</option>
+                <option value="public">public</option>
+                <option value="private">private</option>
+                <option value="official">official</option>
+              </select>
+              <input
+                className="fieldInput"
+                placeholder={ru ? 'Поиск по названию/автору…' : 'Search by name/owner…'}
+                value={mapQuery}
+                onChange={(event) => setMapQuery(event.target.value)}
+                style={{ maxWidth: 260 }}
+              />
             </div>
-            {maps.map((row) => (
-              <div key={row.id} className="adminRow">
-                <span>{row.name}</span>
-                <span className="dim">{row.ownerName ?? '—'}</span>
-                <span>{row.width}×{row.height}</span>
-                <span>{row.playsCount}</span>
-                <span className={`visChip vis-${row.visibility}`}>{row.visibility}</span>
-                <span className="adminActions">
-                  {row.visibility !== 'public' && (
-                    <button className="segBtn" onClick={() => patchMap(row.id, 'public')} disabled={!serverAuth}>{ru ? 'опубликовать' : 'publish'}</button>
-                  )}
-                  {row.visibility !== 'official' && (
-                    <button className="segBtn" onClick={() => patchMap(row.id, 'official')} disabled={!serverAuth}>{ru ? 'официальная' : 'official'}</button>
-                  )}
-                  {row.visibility !== 'private' && (
-                    <button className="segBtn" onClick={() => patchMap(row.id, 'private')} disabled={!serverAuth}>{ru ? 'скрыть' : 'hide'}</button>
-                  )}
-                  <button className="segBtn dangerBtn" onClick={() => deleteMap(row.id, row.name)} disabled={!serverAuth}><IconCancel size={11} /></button>
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
 
-        {tab === 'maps' && (
-          <div className="adminTable">
-            <div className="adminRow head">
-              <span>{ru ? 'Встроенные карты (репозиторий)' : 'Bundled maps (repository)'}</span>
-              <span>{ru ? `Скримиш: ${SKIRMISH_NAMES.length}` : `Skirmish: ${SKIRMISH_NAMES.length}`}</span>
-              <span>{ru ? `Кампания: ${CAMPAIGN_NAMES.length}` : `Campaign: ${CAMPAIGN_NAMES.length}`}</span>
-              <span className="dim">{ru ? 'управляются через git' : 'managed via git'}</span>
-              <span />
-              <span />
+            {maps.length > 0 && (
+              <div className="adminMapGrid">
+                {maps
+                  .filter((row) => mapFilter === 'all' || row.visibility === mapFilter)
+                  .filter((row) => {
+                    const q = mapQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return row.name.toLowerCase().includes(q) || (row.ownerName ?? '').toLowerCase().includes(q);
+                  })
+                  .map((row) => (
+                    <AdminCloudCard
+                      key={row.id}
+                      row={row}
+                      ru={ru}
+                      lang={lang}
+                      serverAuth={serverAuth}
+                      onVisibility={(id, visibility) => void patchMap(id, visibility)}
+                      onDelete={(id, name) => void deleteMap(id, name)}
+                      onEdit={(target) => void editCloudMap(target)}
+                    />
+                  ))}
+              </div>
+            )}
+            {!loading && !unavailable && !loadError && maps.length === 0 && (
+              <div className="dim">{ru ? 'Облачных карт пока нет — игроки ещё не сохраняли карты из редактора' : 'No cloud maps yet — nobody has saved a map from the editor'}</div>
+            )}
+
+            <h2 className="adminSubTitle">{ru ? 'Встроенные карты (репозиторий)' : 'Bundled maps (repository)'}</h2>
+            <div className="adminMapGrid">
+              {builtinMaps.length > 0
+                ? builtinMaps.map((map) => (
+                  <AdminBuiltinCard key={map.id} map={map} ru={ru} onEdit={editBuiltinMap} />
+                ))
+                : <span className="dim">{ru ? `Загрузка ассетов… (${SKIRMISH_NAMES.length + CAMPAIGN_NAMES.length} шт.)` : `Loading assets… (${SKIRMISH_NAMES.length + CAMPAIGN_NAMES.length} total)`}</span>}
             </div>
-            <div className="adminRow">
-              <span className="dim">{[...SKIRMISH_NAMES, ...CAMPAIGN_NAMES].join(
-)}</span>
-              <span />
-              <span />
-              <span />
-              <span />
-              <span />
-            </div>
-          </div>
+          </>
         )}
 
         {tab === 'matches' && matches.length > 0 && (
           <div className="adminTable">
             <div className="adminRow head">
-              <span>ID</span><span>{ru ? 'Режим' : 'Mode'}</span><span>{ru ? 'Игроки' : 'Players'}</span>
+              <span>ID</span><span>{ru ? 'Режим' : 'Mode'}</span><span>{ru ? 'Игроки' : 'Players'}</span><span>{ru ? 'Карта' : 'Map'}</span>
               <span><IconSwords size={11} /> {ru ? 'Победитель' : 'Winner'}</span><span>{ru ? 'Длительность' : 'Duration'}</span><span>{ru ? 'Начат' : 'Started'}</span>
             </div>
             {matches.map((row) => {
@@ -516,6 +649,7 @@ export default function AdminScreen() {
                   <span className="dim" title={row.id}>{row.id.slice(0, 8)}…</span>
                   <span>{row.mode}</span>
                   <span>{matchPlayerNames(row.players)}</span>
+                  <span className="dim">{row.mapName ?? '—'}</span>
                   <span>{row.status === 'finished' ? (row.winnerTeam !== null ? `${ru ? 'команда' : 'team'} ${row.winnerTeam}` : '—') : <span className="dim">{row.status}</span>}</span>
                   <span className="dim">{duration !== null ? `${duration} мин` : '—'}</span>
                   <span className="dim">{new Date(row.startedAt).toLocaleString()}</span>

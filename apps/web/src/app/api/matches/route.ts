@@ -15,6 +15,7 @@ export async function POST(request: Request) {
   }
   let body: {
     mapName?: string;
+    mapId?: string | null;
     winnerTeam?: number | null;
     players?: string[];
   } | null = null;
@@ -32,6 +33,9 @@ export async function POST(request: Request) {
 
   const winnerTeam = typeof body.winnerTeam === 'number' && Number.isFinite(body.winnerTeam) ? Math.trunc(body.winnerTeam) : null;
   const mapName = typeof body.mapName === 'string' ? body.mapName.slice(0, 60) : null;
+  // cloud maps are identified by their uuid (matches.mapId FK); official maps stay null
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const mapId = typeof body.mapId === 'string' && UUID_RE.test(body.mapId) ? body.mapId : null;
 
   // attach the reporter when logged in (informational; hotseat has no per-seat accounts)
   const session = await auth().catch(() => null);
@@ -39,6 +43,7 @@ export async function POST(request: Request) {
   await db().insert(schema.matches).values({
     mode: 'hotseat',
     status: 'finished',
+    mapId,
     players: players.map((name, index) => ({ name, faction: index, uid: index === 0 && session?.user?.id ? session.user.id : null })),
     winnerTeam,
     finishedAt: new Date(),

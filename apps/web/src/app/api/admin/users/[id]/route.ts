@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { recordAdminAction, requireAdmin } from '@/lib/admin';
 import { ensureSupporterSchema } from '@/lib/supporters';
+import { ensureSocialTables, setAvatar } from '@/lib/social';
 import { hashPassword } from '@/auth';
 
 export const runtime = 'nodejs';
@@ -25,13 +26,29 @@ export async function PATCH(request: Request, { params }: Params) {
   }
   const { id } = await params;
 
-  let body: { role?: string; banned?: boolean; accountType?: string } | null = null;
+  let body: { role?: string; banned?: boolean; accountType?: string; resetAvatar?: boolean } | null = null;
   try {
     body = await request.json();
   } catch {
     body = null;
   }
   if (!body) return NextResponse.json({ error: 'bad-json' }, { status: 400 });
+
+  if (body.resetAvatar) {
+    // users.avatar is a lazy raw-SQL column (see lib/social.ts) — not in the drizzle schema
+    await ensureSocialTables();
+    await setAvatar(id, null);
+    const [user] = await db()
+      .select({ username: schema.users.username })
+      .from(schema.users)
+      .where(eq(schema.users.id, id))
+      .limit(1);
+    if (!user) {
+      return NextResponse.json({ error: 'not-found' }, { status: 404 });
+    }
+    await recordAdminAction(guard, 'user.avatar_reset', user.username, { userId: id });
+    return NextResponse.json({ ok: true });
+  }
 
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   let action = '';

@@ -31,6 +31,7 @@ export default function OnlineScreen() {
   const user = useGameStore((state) => state.user);
   const online = useGameStore((state) => state.online);
   const mapList = useGameStore((state) => state.mapList);
+  const cloudMaps = useGameStore((state) => state.cloudMaps);
   const createOnlineLobby = useGameStore((state) => state.createOnlineLobby);
   const connectOnline = useGameStore((state) => state.connectOnline);
   const disconnectOnline = useGameStore((state) => state.disconnectOnline);
@@ -39,6 +40,11 @@ export default function OnlineScreen() {
   const updateSetup = useGameStore((state) => state.updateSetup);
   const setup = useGameStore((state) => state.setup);
   const onlineNotice = useGameStore((state) => state.onlineNotice);
+
+  // the worker bundles s0..s11 only (s12 = Move Lab test map) and accepts inline
+  // payloads for public cloud maps
+  const onlineMaps = mapList.filter((map) => map.id !== 's12');
+  const publicCloudMaps = cloudMaps.filter((entry) => entry.map && (entry.visibility === 'public' || entry.visibility === 'official'));
 
   const [lobbies, setLobbies] = useState<LobbyEntry[]>([]);
   const [mapId, setMapId] = useState('s0');
@@ -130,8 +136,11 @@ export default function OnlineScreen() {
     if (setup) {
       updateSetup({}); // ensure setup exists for money/maxUnits/victory passthrough
     }
+    const mapLabel = mapId.startsWith('cloud:')
+      ? publicCloudMaps.find((entry) => entry.id === mapId)?.name ?? mapId
+      : mapId;
     const result = await createOnlineLobby({
-      name: name.trim() || `${user?.username ?? 'Host'} [${mapId}]`,
+      name: name.trim() || `${user?.username ?? 'Host'} [${mapLabel}]`,
       mapId,
       turnSeconds,
       autoTimer,
@@ -163,9 +172,18 @@ export default function OnlineScreen() {
           <label className="fieldLabel">
             {tr(lang, 'map')}
             <select className="fieldInput" value={mapId} onChange={(event) => setMapId(event.target.value)}>
-              {mapList.map((map) => (
-                <option key={map.id} value={map.id}>{map.name}</option>
-              ))}
+              <optgroup label={ru ? '— Официальные —' : '— Official —'}>
+                {onlineMaps.map((map) => (
+                  <option key={map.id} value={map.id}>{map.name}</option>
+                ))}
+              </optgroup>
+              {publicCloudMaps.length > 0 && (
+                <optgroup label={ru ? '— Публичные карты игроков —' : '— Public player maps —'}>
+                  {publicCloudMaps.map((entry) => (
+                    <option key={entry.id} value={entry.id}>{entry.name}</option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </label>
           {setup && (

@@ -19,7 +19,7 @@ export interface EditorUnit {
 }
 
 export interface EditorState {
-  mapId: string; // 'new' | 'official:<id>' | 'user:<id>'
+  mapId: string; // 'new' | 'official:<id>' | 'user:<id>' | 'cloud:<uuid>'
   name: string;
   width: number;
   height: number;
@@ -31,6 +31,9 @@ export interface EditorState {
   selectedUnitType: number;
   brushMode: 'tile' | 'unit';
   savedAt?: number;
+  // cloud-only metadata (never persisted to localStorage — only user: maps are)
+  cloudMine?: boolean;
+  cloudVisibility?: string;
 }
 
 export const USER_MAPS_KEY = 'trs-user-maps';
@@ -85,6 +88,7 @@ interface EditorStoreState {
   openNew(): void;
   openOfficial(map: SkirmishMap): void;
   openUser(state: EditorState): void;
+  openCloud(map: SkirmishMap, opts?: { mine?: boolean; visibility?: string }): void;
   close(): void;
   setName(name: string): void;
   resize(width: number, height: number): void;
@@ -148,6 +152,33 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
 
   openUser(saved) {
     set({ editor: { ...saved }, dirty: false });
+  },
+
+  openCloud(map, opts) {
+    const state: EditorState = {
+      mapId: map.id.startsWith('cloud:') ? map.id : `cloud:${map.id}`,
+      name: map.name,
+      width: map.width,
+      height: map.height,
+      tiles: Array.from(map.tiles),
+      caps: Array.from({ length: map.width * map.height }, () => 0),
+      units: map.units.map((unit) => ({ type: unit.type, faction: unit.faction, x: unit.x, y: unit.y })),
+      selectedFaction: 0,
+      selectedTile: 17,
+      selectedUnitType: 0,
+      brushMode: 'tile',
+      cloudMine: opts?.mine,
+      cloudVisibility: opts?.visibility,
+    };
+    // rebuild castle caps from castle tiles
+    for (let y = 1; y < state.height; y += 1) {
+      for (let x = 0; x < state.width; x += 1) {
+        if (tileTypeOfEditor(state.tiles[index(x, y, state.width)]) === 9) {
+          state.caps[index(x, y - 1, state.width)] = 99;
+        }
+      }
+    }
+    set({ editor: state, dirty: false });
   },
 
   close() {
@@ -304,7 +335,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     }
     return JSON.stringify(
       {
-        id: state.mapId === 'new' ? 'user' : state.mapId.replace(/^(official|user):/, ''),
+        id: state.mapId === 'new' ? 'user' : state.mapId.replace(/^(official|user|cloud):/, ''),
         name: state.name,
         width: state.width,
         height: state.height,
