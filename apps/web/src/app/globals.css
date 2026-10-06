@@ -1520,6 +1520,45 @@ svg {
   white-space: pre-wrap;
 }
 
+.matchPlayerChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.matchPlayerChip .playerSquare {
+  width: 10px;
+  height: 10px;
+}
+
+.adminUserModal {
+  max-width: 520px;
+  width: min(520px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.adminUserCardHead {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.adminUserCardGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  gap: 6px 10px;
+  font-size: 13px;
+  align-items: center;
+}
+
+.renameRow {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .aiBadge {
   font-size: 11px;
   color: var(--gold-bright);
