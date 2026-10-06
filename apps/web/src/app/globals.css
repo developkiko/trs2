@@ -151,6 +151,26 @@ html {
 .gameShell {
   position: fixed;
   inset: 0;
+  display: flex;
+  flex-direction: column;
+  /* dvh tracks the visual viewport: no more bottom-bar cutoff when the
+     mobile browser URL bar is visible or in installed-PWA mode */
+  height: 100dvh;
+}
+
+.gameHud {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 12;
+  background: linear-gradient(rgba(25, 20, 14, 0.92), rgba(25, 20, 14, 0.75));
+  backdrop-filter: blur(4px);
+  border-bottom: 1px solid var(--gold);
+}
+
+.canvasArea {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .canvasHost {
@@ -522,17 +542,6 @@ svg {
 
 /* ---------------------------------------------------------------- HUD (author's header) */
 
-.gameHud {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 12;
-  background: linear-gradient(rgba(25, 20, 14, 0.92), rgba(25, 20, 14, 0.75));
-  backdrop-filter: blur(4px);
-  border-bottom: 1px solid var(--gold);
-}
-
 .topHud {
   display: grid;
   grid-template-columns: minmax(150px, auto) minmax(50%, 1fr) minmax(110px, auto);
@@ -630,16 +639,16 @@ svg {
 /* ---------------------------------------------------------------- action panel */
 
 .actionPanel {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  flex: 0 0 auto;
   z-index: 12;
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
   gap: 10px;
   align-items: stretch;
   padding: 8px 10px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  padding-right: calc(10px + env(safe-area-inset-right));
   min-height: 96px;
   max-height: clamp(96px, 15vh, 150px);
   background: linear-gradient(rgba(18, 16, 12, 0.95), rgba(18, 16, 12, 0.88));
@@ -1564,7 +1573,7 @@ svg {
 .mapSideControls {
   position: absolute;
   top: 12px;
-  right: 12px;
+  right: calc(12px + env(safe-area-inset-right));
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1590,10 +1599,10 @@ svg {
 
 .battleLogPanel {
   position: absolute;
-  top: 58px;
-  right: 12px;
-  width: min(340px, 80vw);
-  max-height: min(46vh, 380px);
+  top: 12px;
+  right: calc(62px + env(safe-area-inset-right));
+  width: min(340px, calc(100% - 76px));
+  max-height: calc(100% - 24px);
   display: flex;
   flex-direction: column;
   border: 1px solid rgba(210, 180, 110, 0.4);
@@ -1764,12 +1773,7 @@ svg {
 
   .mapSideControls {
     top: 8px;
-    right: 8px;
-  }
-
-  .battleLogPanel {
-    top: 66px;
-    right: 8px;
+    right: calc(8px + env(safe-area-inset-right));
   }
 }
 
@@ -2460,6 +2464,14 @@ svg {
   .actionPanel {
     grid-template-columns: auto auto minmax(0, 1fr);
     max-height: 26vh;
+    /* narrow screens: scroll the strip instead of clipping the right side */
+    overflow-x: auto;
+    overflow-y: hidden;
+    grid-template-columns: auto auto minmax(220px, 1fr);
+  }
+
+  .miniMapCanvas {
+    max-width: 88px;
   }
 
   .actionMiddle {

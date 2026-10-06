@@ -372,15 +372,17 @@ export default function GameScreen() {
 
   return (
     <div className="gameShell">
-      <div ref={hostRef} className="canvasHost" />
       <Hud />
-      <div className="mapSideControls">
-        <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'Приблизить' : 'Zoom in'} onClick={() => zoomBy(0.25)}>+</button>
-        <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'Отдалить' : 'Zoom out'} onClick={() => zoomBy(-0.25)}>−</button>
-        <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'К текущему юниту' : 'Center on the current unit'} onClick={recenterCamera}>⌖</button>
-        <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'Журнал боя' : 'Battle log'} onClick={() => setLogOpen(!logOpen)}>≡</button>
+      <div className="canvasArea">
+        <div ref={hostRef} className="canvasHost" />
+        <div className="mapSideControls">
+          <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'Приблизить' : 'Zoom in'} onClick={() => zoomBy(0.25)}>+</button>
+          <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'Отдалить' : 'Zoom out'} onClick={() => zoomBy(-0.25)}>−</button>
+          <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'К текущему юниту' : 'Center on the current unit'} onClick={recenterCamera}>⌖</button>
+          <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'Журнал боя' : 'Battle log'} onClick={() => setLogOpen(!logOpen)}>≡</button>
+        </div>
+        <BattleLog open={logOpen} onClose={() => setLogOpen(false)} />
       </div>
-      <BattleLog open={logOpen} onClose={() => setLogOpen(false)} />
       <ActionPanel rendererRef={rendererRef} />
       <BuyModal />
       <UnitInfoModal />
