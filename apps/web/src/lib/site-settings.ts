@@ -1,5 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
 import { db, isDbConfigured, schema } from '@/db';
+import { DEFAULT_SITE_SETTINGS, sanitizeSiteSettings, type SiteSettings } from '@trs/shared';
 
 /**
  * Site-wide runtime settings stored in Postgres (no migration step: the
@@ -43,4 +44,15 @@ export async function setSiteSetting(key: string, value: unknown): Promise<void>
       target: schema.siteSettings.key,
       set: { value: value as object, updatedAt: new Date() },
     });
+}
+
+/** The full public site settings (lobby defaults/limits, registration, motd). */
+export async function getSiteSettings(): Promise<SiteSettings> {
+  const [lobbyDefaults, lobbyLimits, registrationOpen, motd] = await Promise.all([
+    getSiteSetting('lobbyDefaults', DEFAULT_SITE_SETTINGS.lobbyDefaults),
+    getSiteSetting('lobbyLimits', DEFAULT_SITE_SETTINGS.lobbyLimits),
+    getSiteSetting('registrationOpen', DEFAULT_SITE_SETTINGS.registrationOpen),
+    getSiteSetting('motd', DEFAULT_SITE_SETTINGS.motd),
+  ]);
+  return sanitizeSiteSettings({ lobbyDefaults, lobbyLimits, registrationOpen, motd });
 }

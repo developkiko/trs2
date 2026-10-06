@@ -7,9 +7,11 @@ import TgLoginButton from './TgLoginButton';
 export default function LoginScreen() {
   const lang = useGameStore((state) => state.lang);
   const serverAuth = useGameStore((state) => state.serverAuth);
+  const siteSettings = useGameStore((state) => state.siteSettings);
   const login = useGameStore((state) => state.login);
   const loginServer = useGameStore((state) => state.loginServer);
   const registerServer = useGameStore((state) => state.registerServer);
+  const refreshSiteSettings = useGameStore((state) => state.refreshSiteSettings);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -17,6 +19,16 @@ export default function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [tgEnabled, setTgEnabled] = useState(false);
   const [tgBot, setTgBot] = useState('');
+  const registrationClosed = serverAuth && !siteSettings.registrationOpen;
+
+  useEffect(() => {
+    void refreshSiteSettings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // if the admin closed registration while the register form is open, fall back to sign-in
+  useEffect(() => {
+    if (registrationClosed) setMode('login');
+  }, [registrationClosed]);
 
   useEffect(() => {
     if (!serverAuth) return;
@@ -44,6 +56,7 @@ export default function LoginScreen() {
       const messages: Record<string, string> = {
         'invalid-credentials': lang === 'ru' ? 'Неверный логин или пароль' : 'Invalid login or password',
         'username-taken': lang === 'ru' ? 'Логин занят' : 'Username is taken',
+        'registration-closed': lang === 'ru' ? 'Регистрация закрыта администратором' : 'Registration is closed by the administrator',
         network: lang === 'ru' ? 'Сеть недоступна' : 'Network error',
       };
       const raw = result.error ?? '';
@@ -86,7 +99,7 @@ export default function LoginScreen() {
         <button className="menuButton" onClick={submit} disabled={busy || !username || !password}>
           {busy ? '…' : mode === 'login' ? tr(lang, 'login') : (lang === 'ru' ? 'Создать аккаунт' : 'Create account')}
         </button>
-        {serverAuth && (
+        {serverAuth && !registrationClosed && (
           <button
             className="authSwitch"
             onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); }}
@@ -95,6 +108,9 @@ export default function LoginScreen() {
               ? (lang === 'ru' ? 'Нет аккаунта? Зарегистрироваться' : 'No account? Register')
               : (lang === 'ru' ? 'Уже есть аккаунт? Войти' : 'Have an account? Sign in')}
           </button>
+        )}
+        {registrationClosed && (
+          <p className="demoNote">{lang === 'ru' ? 'Регистрация закрыта администратором' : 'Registration is closed by the administrator'}</p>
         )}
         {!serverAuth && (
           <p className="demoNote">{lang === 'ru' ? 'Демо-режим (БД не подключена)' : 'Demo mode (no database)'}</p>

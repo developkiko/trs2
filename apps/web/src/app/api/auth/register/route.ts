@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, isDbConfigured, schema } from '@/db';
 import { hashPassword } from '@/auth';
+import { getSiteSettings } from '@/lib/site-settings';
 
 export const runtime = 'nodejs';
 
@@ -19,6 +20,9 @@ const registerSchema = z.object({
 export async function POST(request: Request) {
   if (!isDbConfigured()) {
     return NextResponse.json({ error: 'auth-unavailable' }, { status: 503 });
+  }
+  if (!(await getSiteSettings()).registrationOpen) {
+    return NextResponse.json({ error: 'registration-closed' }, { status: 403 });
   }
 
   let body: unknown;

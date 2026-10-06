@@ -12,6 +12,7 @@ export default function MainMenu() {
   const logout = useGameStore((state) => state.logout);
   const logoutServer = useGameStore((state) => state.logoutServer);
   const mapList = useGameStore((state) => state.mapList);
+  const motd = useGameStore((state) => state.siteSettings.motd);
 
   return (
     <main className="menuShell">
@@ -20,6 +21,7 @@ export default function MainMenu() {
         <img className="brandLogo" src="/assets/images/branding/logo.png" alt="The Real Skirmish" />
         <h1 className="brandTitle">The Real Skirmish</h1>
         <p className="brandSubtitle">{user?.username ?? ''}{user?.role === 'admin' ? ' · admin' : ''}</p>
+        {motd && <div className="adminNotice ok motdBanner">{motd}</div>}
         <button className="menuButton" onClick={() => openSetup(mapList[0]?.id ?? 's0')}>
           {tr(lang, 'battle')}
         </button>

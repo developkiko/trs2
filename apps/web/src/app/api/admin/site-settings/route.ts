@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { recordAdminAction, requireAdmin } from '@/lib/admin';
-import { setSiteSetting } from '@/lib/site-settings';
+import { getSiteSettings, setSiteSetting } from '@/lib/site-settings';
 import { telegramAuthEnabled } from '@/lib/telegram';
+import { sanitizeSiteSettings } from '@trs/shared';
 
 export const runtime = 'nodejs';
 
@@ -13,6 +14,7 @@ export async function GET() {
   }
   return NextResponse.json({
     telegramAuth: await telegramAuthEnabled(),
+    ...(await getSiteSettings()),
   });
 }
 
@@ -23,17 +25,36 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: guard.error }, { status: guard.status });
   }
 
-  let body: { telegramAuth?: boolean } | null = null;
+  let body: { telegramAuth?: boolean; settings?: unknown } | null = null;
   try {
     body = await request.json();
   } catch {
     body = null;
   }
-  if (typeof body?.telegramAuth !== 'boolean') {
-    return NextResponse.json({ error: 'bad-request' }, { status: 400 });
+  if (!body) return NextResponse.json({ error: 'bad-request' }, { status: 400 });
+
+  if (typeof body.telegramAuth === 'boolean') {
+    await setSiteSetting('telegramAuth', body.telegramAuth);
+    await recordAdminAction(guard, 'site.telegram_auth', 'telegram', { enabled: body.telegramAuth });
+    return NextResponse.json({ ok: true, telegramAuth: body.telegramAuth });
   }
 
-  await setSiteSetting('telegramAuth', body.telegramAuth);
-  await recordAdminAction(guard, 'site.telegram_auth', 'telegram', { enabled: body.telegramAuth });
-  return NextResponse.json({ ok: true, telegramAuth: body.telegramAuth });
+  if (body.settings !== undefined) {
+    const clean = sanitizeSiteSettings(body.settings);
+    await Promise.all([
+      setSiteSetting('lobbyDefaults', clean.lobbyDefaults),
+      setSiteSetting('lobbyLimits', clean.lobbyLimits),
+      setSiteSetting('registrationOpen', clean.registrationOpen),
+      setSiteSetting('motd', clean.motd),
+    ]);
+    await recordAdminAction(guard, 'site.settings', 'site', {
+      lobbyDefaults: clean.lobbyDefaults,
+      lobbyLimits: clean.lobbyLimits,
+      registrationOpen: clean.registrationOpen,
+      motd: clean.motd,
+    });
+    return NextResponse.json({ ok: true, settings: clean });
+  }
+
+  return NextResponse.json({ error: 'bad-request' }, { status: 400 });
 }

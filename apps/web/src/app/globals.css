@@ -1497,6 +1497,25 @@ svg {
   flex: 0 0 auto;
 }
 
+.settingsEditor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
+}
+
+.settingsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.motdBanner {
+  margin-bottom: 4px;
+  white-space: pre-wrap;
+}
+
 .aiBadge {
   font-size: 11px;
   color: var(--gold-bright);

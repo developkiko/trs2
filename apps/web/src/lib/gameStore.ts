@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { AssetManager } from '@trs/renderer';
 import { GameEngine, ABILITY, planAiTurn, Rng, type AiStep } from '@trs/engine';
 import type { EngineUnit, GameEvent, Grave } from '@trs/engine';
-import { snapshotToWire, wireToSnapshot } from '@trs/shared';
+import { snapshotToWire, wireToSnapshot, DEFAULT_SITE_SETTINGS, sanitizeSiteSettings, type SiteSettings } from '@trs/shared';
 import {
   ALL_FACTION_NAMES,
   TILE_SIZE,
@@ -134,6 +134,7 @@ interface GameStoreState {
   userMaps: SkirmishMap[];
   cloudMaps: CloudMap[];
   serverAuth: boolean;
+  siteSettings: SiteSettings;
   setup: BattleSetup | null;
   engine: GameEngine | null;
   map: SkirmishMap | null;
@@ -150,6 +151,8 @@ interface GameStoreState {
   gameStartedAt: number;
 
   init(): Promise<void>;
+  refreshSiteSettings(): Promise<void>;
+  initOnlineSetup(): void;
   setScreen(screen: Screen): void;
   setLang(lang: Lang): void;
   login(username: string, password: string): boolean;
@@ -710,6 +713,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   userMaps: [],
   cloudMaps: [],
   serverAuth: false,
+  siteSettings: DEFAULT_SITE_SETTINGS,
   setup: null,
   engine: null,
   map: null,
@@ -1100,6 +1104,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       set({ saves: loadSaves() });
     }
     const assets = await loadAssets();
+    void get().refreshSiteSettings();
     let serverAuth = false;
     let user = get().user;
     let cloudMaps: CloudMap[] = [];
@@ -1348,15 +1353,54 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   openSetup(mapId) {
-    const { assets, mapList, campaignList, userMaps, cloudMaps } = get();
+    const { assets, mapList, campaignList, userMaps, cloudMaps, siteSettings } = get();
     const map = mapList.find((m) => m.id === mapId)
       ?? campaignList.find((m) => m.id === mapId)
       ?? userMaps.find((m) => m.id === mapId)
       ?? cloudMaps.map((entry) => entry.map).find((m): m is SkirmishMap => m !== null && m.id === mapId);
     const slots = defaultSlotsForMap(map, assets);
+    const defaults = siteSettings.lobbyDefaults;
     set({
-      setup: { mapId, money: 1000, maxUnits: 20, graveLife: 3, maxUnitLevel: 25, victoryMode: 'default', victoryKills: 1, slots },
+      setup: {
+        mapId,
+        money: defaults.money,
+        maxUnits: defaults.maxUnits,
+        graveLife: 3,
+        maxUnitLevel: 25,
+        victoryMode: defaults.victoryMode,
+        victoryKills: defaults.victoryMode === 'default' ? 1 : defaults.victoryKills,
+        slots,
+      },
       screen: 'setup',
+    });
+  },
+
+  async refreshSiteSettings() {
+    try {
+      const data = await fetch('/api/settings').then((response) => (response.ok ? response.json() : null));
+      if (data) set({ siteSettings: sanitizeSiteSettings(data) });
+    } catch {
+      // keep the defaults on network errors
+    }
+  },
+
+  /** Create the setup object from admin-configured defaults (online screen uses it when the player came straight from the menu). */
+  initOnlineSetup() {
+    if (get().setup) return;
+    const { mapList, siteSettings } = get();
+    const defaults = siteSettings.lobbyDefaults;
+    const slots = defaultSlotsForMap(mapList[0], get().assets);
+    set({
+      setup: {
+        mapId: mapList[0]?.id ?? 's0',
+        money: defaults.money,
+        maxUnits: defaults.maxUnits,
+        graveLife: 3,
+        maxUnitLevel: 25,
+        victoryMode: defaults.victoryMode,
+        victoryKills: defaults.victoryMode === 'default' ? 1 : defaults.victoryKills,
+        slots,
+      },
     });
   },
 

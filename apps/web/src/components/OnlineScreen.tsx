@@ -40,6 +40,9 @@ export default function OnlineScreen() {
   const updateSetup = useGameStore((state) => state.updateSetup);
   const setup = useGameStore((state) => state.setup);
   const onlineNotice = useGameStore((state) => state.onlineNotice);
+  const siteSettings = useGameStore((state) => state.siteSettings);
+  const refreshSiteSettings = useGameStore((state) => state.refreshSiteSettings);
+  const initOnlineSetup = useGameStore((state) => state.initOnlineSetup);
 
   // the worker bundles s0..s11 only (s12 = Move Lab test map) and accepts inline
   // payloads for public cloud maps
@@ -53,6 +56,17 @@ export default function OnlineScreen() {
   const [autoTimer, setAutoTimer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [profileOf, setProfileOf] = useState<OnlinePlayer | null>(null);
+
+  // admin-configured lobby defaults (refreshed every time the screen opens)
+  useEffect(() => {
+    void refreshSiteSettings();
+    initOnlineSetup();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    setTurnSeconds(siteSettings.lobbyDefaults.turnSeconds);
+    setAutoTimer(siteSettings.lobbyDefaults.autoTimer);
+  }, [siteSettings]);
 
   useEffect(() => {
     let cancelled = false;
@@ -193,11 +207,11 @@ export default function OnlineScreen() {
                 <input
                   className="fieldInput"
                   type="number"
-                  min={100}
-                  max={200000}
+                  min={siteSettings.lobbyLimits.moneyMin}
+                  max={siteSettings.lobbyLimits.moneyMax}
                   step={100}
                   value={setup.money}
-                  onChange={(event) => updateSetup({ money: Math.max(100, Math.min(200000, Number(event.target.value) || 100)) })}
+                  onChange={(event) => updateSetup({ money: Math.max(siteSettings.lobbyLimits.moneyMin, Math.min(siteSettings.lobbyLimits.moneyMax, Number(event.target.value) || siteSettings.lobbyLimits.moneyMin)) })}
                 />
               </label>
               <label className="fieldLabel">
@@ -205,10 +219,10 @@ export default function OnlineScreen() {
                 <input
                   className="fieldInput"
                   type="number"
-                  min={5}
-                  max={200}
+                  min={siteSettings.lobbyLimits.maxUnitsMin}
+                  max={siteSettings.lobbyLimits.maxUnitsMax}
                   value={setup.maxUnits}
-                  onChange={(event) => updateSetup({ maxUnits: Math.max(5, Math.min(200, Number(event.target.value) || 5)) })}
+                  onChange={(event) => updateSetup({ maxUnits: Math.max(siteSettings.lobbyLimits.maxUnitsMin, Math.min(siteSettings.lobbyLimits.maxUnitsMax, Math.round(Number(event.target.value) || siteSettings.lobbyLimits.maxUnitsMin))) })}
                 />
               </label>
               <label className="fieldLabel">

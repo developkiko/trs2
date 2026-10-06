@@ -130,6 +130,7 @@ function MapPreviewCanvas({ mapId }: { mapId: string }) {
 export default function SetupScreen() {
   const lang = useGameStore((state) => state.lang);
   const setup = useGameStore((state) => state.setup);
+  const siteSettings = useGameStore((state) => state.siteSettings);
   const mapList = useGameStore((state) => state.mapList);
   const campaignList = useGameStore((state) => state.campaignList);
   const userMaps = useGameStore((state) => state.userMaps);
@@ -216,11 +217,11 @@ export default function SetupScreen() {
               <input
                 className="fieldInput"
                 type="number"
-                min={100}
-                max={200000}
+                min={siteSettings.lobbyLimits.moneyMin}
+                max={siteSettings.lobbyLimits.moneyMax}
                 step={100}
                 value={setup.money}
-                onChange={(event) => updateSetup({ money: Math.max(100, Math.min(200000, Number(event.target.value) || 100)) })}
+                onChange={(event) => updateSetup({ money: Math.max(siteSettings.lobbyLimits.moneyMin, Math.min(siteSettings.lobbyLimits.moneyMax, Number(event.target.value) || siteSettings.lobbyLimits.moneyMin)) })}
               />
             </label>
             <label className="fieldLabel">
@@ -228,10 +229,10 @@ export default function SetupScreen() {
               <input
                 className="fieldInput"
                 type="number"
-                min={5}
-                max={200}
+                min={siteSettings.lobbyLimits.maxUnitsMin}
+                max={siteSettings.lobbyLimits.maxUnitsMax}
                 value={setup.maxUnits}
-                onChange={(event) => updateSetup({ maxUnits: Math.max(5, Math.min(200, Number(event.target.value) || 5)) })}
+                onChange={(event) => updateSetup({ maxUnits: Math.max(siteSettings.lobbyLimits.maxUnitsMin, Math.min(siteSettings.lobbyLimits.maxUnitsMax, Math.round(Number(event.target.value) || siteSettings.lobbyLimits.maxUnitsMin))) })}
               />
             </label>
             <label className="fieldLabel">

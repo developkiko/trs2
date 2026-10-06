@@ -8,6 +8,7 @@ import { Avatar } from './FriendsPanel';
 import Toggle from '@/components/ui/Toggle';
 import { cloudDataToMap, drawMapPreview } from '@/lib/mapPreview';
 import { useEditorStore } from '@/lib/editorStore';
+import { DEFAULT_SITE_SETTINGS, sanitizeSiteSettings, type SiteSettings } from '@trs/shared';
 
 type Tab = 'overview' | 'users' | 'maps' | 'matches' | 'audit' | 'settings';
 
@@ -189,7 +190,8 @@ export default function AdminScreen() {
   const [loading, setLoading] = useState(false);
   const [userQuery, setUserQuery] = useState('');
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
-  const [siteSettings, setSiteSettings] = useState<{ telegramAuth: boolean } | null>(null);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [telegramAuth, setTelegramAuth] = useState<boolean>(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [mapFilter, setMapFilter] = useState<'all' | 'public' | 'private' | 'official'>('all');
   const [mapQuery, setMapQuery] = useState('');
@@ -226,7 +228,11 @@ export default function AdminScreen() {
       }
       if (which === 'settings') {
         const response = await fetchOr('/api/admin/site-settings');
-        if (response?.ok) setSiteSettings(await response.json());
+        if (response?.ok) {
+          const data = await response.json();
+          setTelegramAuth(Boolean(data?.telegramAuth));
+          setSiteSettings(sanitizeSiteSettings(data));
+        }
       }
       if (which === 'audit') {
         const response = await fetchOr('/api/admin/audit');
@@ -429,7 +435,7 @@ export default function AdminScreen() {
         body: JSON.stringify({ telegramAuth: enabled }),
       });
       if (response.ok) {
-        setSiteSettings({ telegramAuth: enabled });
+        setTelegramAuth(enabled);
         flash(ru ? (enabled ? 'Telegram-авторизация включена' : 'Telegram-авторизация выключена') : enabled ? 'Telegram auth enabled' : 'Telegram auth disabled');
       } else {
         const payload = await response.json().catch(() => ({}));
@@ -439,6 +445,33 @@ export default function AdminScreen() {
       setSavingSettings(false);
     }
   };
+
+  const saveSiteSettings = async () => {
+    setSavingSettings(true);
+    try {
+      const response = await fetch('/api/admin/site-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: siteSettings }),
+      });
+      if (response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        if (payload?.settings) setSiteSettings(sanitizeSiteSettings(payload.settings));
+        flash(ru ? 'Настройки сохранены — применяются при загрузке страницы' : 'Saved — applied on page load');
+      } else {
+        const payload = await response.json().catch(() => ({}));
+        flash(`✗ ${payload?.error ?? response.status}`);
+      }
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const patchForm = (patch: Partial<SiteSettings>) => setSiteSettings({ ...siteSettings, ...patch });
+  const patchDefaults = (patch: Partial<SiteSettings['lobbyDefaults']>) =>
+    patchForm({ lobbyDefaults: { ...siteSettings.lobbyDefaults, ...patch } });
+  const patchLimits = (patch: Partial<SiteSettings['lobbyLimits']>) =>
+    patchForm({ lobbyLimits: { ...siteSettings.lobbyLimits, ...patch } });
 
   const matchPlayerNames = (players: AdminMatch['players']): string => {
     if (!Array.isArray(players)) return '—';
@@ -660,17 +693,113 @@ export default function AdminScreen() {
         )}
 
         {tab === 'settings' && (
-          <div className="friendSection">
-            <div className="settingsRow">
-              <span>
-                {ru ? 'Авторизация/регистрация через Telegram' : 'Telegram sign-in / registration'}
-                <div className="dim">{ru
-                  ? 'Скрывает кнопку Telegram на входе и в профиле и блокирует привязку/мини-приложение. Действует сразу, без передеплоя.'
-                  : 'Hides the Telegram button on login/profile and blocks linking and the mini app. Applies instantly, no redeploy.'}</div>
-              </span>
-              <Toggle checked={Boolean(siteSettings?.telegramAuth)} disabled={savingSettings} onChange={(value) => void toggleTelegramAuth(value)} />
+          <div className="settingsEditor">
+            <h2 className="adminSubTitle">{ru ? 'Лобби по умолчанию (онлайн и хотсит)' : 'Lobby defaults (online & hotseat)'}</h2>
+            <div className="settingsGrid">
+              <label className="fieldLabel">
+                {ru ? 'Стартовые деньги' : 'Starting money'}
+                <input className="fieldInput" type="number" min={siteSettings.lobbyLimits.moneyMin} max={siteSettings.lobbyLimits.moneyMax} step={100}
+                  value={siteSettings.lobbyDefaults.money}
+                  onChange={(event) => patchDefaults({ money: Number(event.target.value) || 0 })} />
+              </label>
+              <label className="fieldLabel">
+                {ru ? 'Макс. юнитов' : 'Max units'}
+                <input className="fieldInput" type="number" min={siteSettings.lobbyLimits.maxUnitsMin} max={siteSettings.lobbyLimits.maxUnitsMax}
+                  value={siteSettings.lobbyDefaults.maxUnits}
+                  onChange={(event) => patchDefaults({ maxUnits: Number(event.target.value) || 0 })} />
+              </label>
+              <label className="fieldLabel">
+                {ru ? 'Таймер хода' : 'Turn timer'}
+                <select className="fieldInput" value={siteSettings.lobbyDefaults.turnSeconds}
+                  onChange={(event) => patchDefaults({ turnSeconds: Number(event.target.value) })}>
+                  {[0, 60, 120, 180, 300].map((seconds) => (
+                    <option key={seconds} value={seconds}>{seconds === 0 ? (ru ? 'без таймера' : 'no timer') : `${seconds}s`}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="fieldLabel">
+                {ru ? 'Условия победы' : 'Victory'}
+                <select className="fieldInput" value={siteSettings.lobbyDefaults.victoryMode}
+                  onChange={(event) => patchDefaults({ victoryMode: event.target.value as SiteSettings['lobbyDefaults']['victoryMode'] })}>
+                  <option value="default">{ru ? 'Классика' : 'Classic'}</option>
+                  <option value="kings">{ru ? 'Убить героя' : 'Kill hero'}</option>
+                  <option value="castles">{ru ? 'Захват замков' : 'Castles'}</option>
+                  <option value="both">{ru ? 'Оба' : 'Both'}</option>
+                </select>
+              </label>
+              <label className="fieldLabel">
+                {ru ? 'Убийств для победы' : 'Kills to win'}
+                <input className="fieldInput" type="number" min={0} max={30}
+                  disabled={siteSettings.lobbyDefaults.victoryMode !== 'kings' && siteSettings.lobbyDefaults.victoryMode !== 'both'}
+                  value={siteSettings.lobbyDefaults.victoryKills}
+                  onChange={(event) => patchDefaults({ victoryKills: Math.max(0, Math.min(30, Number(event.target.value) || 0)) })} />
+              </label>
+              <div className="settingsRow">
+                <span>{ru ? 'Авто-ход по таймауту' : 'Auto-play on timeout'}</span>
+                <Toggle checked={siteSettings.lobbyDefaults.autoTimer} onChange={(value) => patchDefaults({ autoTimer: value })} />
+              </div>
             </div>
-            {!serverAuth && <div className="dim">{ru ? 'Требуется база данных' : 'Requires the database'}</div>}
+
+            <h2 className="adminSubTitle">{ru ? 'Лимиты форм (мин/макс для игроков)' : 'Form limits (player min/max)'}</h2>
+            <div className="settingsGrid">
+              <label className="fieldLabel">
+                {ru ? 'Деньги: мин' : 'Money: min'}
+                <input className="fieldInput" type="number" min={0} max={1000000} value={siteSettings.lobbyLimits.moneyMin}
+                  onChange={(event) => patchLimits({ moneyMin: Number(event.target.value) || 0 })} />
+              </label>
+              <label className="fieldLabel">
+                {ru ? 'Деньги: макс' : 'Money: max'}
+                <input className="fieldInput" type="number" min={0} max={1000000} value={siteSettings.lobbyLimits.moneyMax}
+                  onChange={(event) => patchLimits({ moneyMax: Number(event.target.value) || 0 })} />
+              </label>
+              <label className="fieldLabel">
+                {ru ? 'Юниты: мин' : 'Units: min'}
+                <input className="fieldInput" type="number" min={1} max={500} value={siteSettings.lobbyLimits.maxUnitsMin}
+                  onChange={(event) => patchLimits({ maxUnitsMin: Number(event.target.value) || 0 })} />
+              </label>
+              <label className="fieldLabel">
+                {ru ? 'Юниты: макс' : 'Units: max'}
+                <input className="fieldInput" type="number" min={1} max={500} value={siteSettings.lobbyLimits.maxUnitsMax}
+                  onChange={(event) => patchLimits({ maxUnitsMax: Number(event.target.value) || 0 })} />
+              </label>
+            </div>
+            <div className="dim">
+              {ru
+                ? 'Лимиты действуют в формах игроков. Жёсткие потолки сервера неизменны: деньги ≤ 200000, юниты ≤ 200, таймер ≤ 600s.'
+                : 'Limits apply to the player forms. Hard server caps stay: money ≤ 200000, units ≤ 200, timer ≤ 600s.'}
+            </div>
+
+            <h2 className="adminSubTitle">{ru ? 'Регистрация и объявления' : 'Registration & announcements'}</h2>
+            <div className="friendSection">
+              <div className="settingsRow">
+                <span>{ru ? 'Регистрация открыта' : 'Registration open'}
+                  <div className="dim">{ru ? 'Выключи — новые аккаунты создаваться не будут (вход остаётся)' : 'Off — no new accounts can be created (sign-in still works)'}</div>
+                </span>
+                <Toggle checked={siteSettings.registrationOpen} onChange={(value) => patchForm({ registrationOpen: value })} />
+              </div>
+              <label className="fieldLabel">
+                {ru ? 'Объявление в главном меню' : 'Main-menu announcement'}
+                <input className="fieldInput" maxLength={200} placeholder={ru ? 'пусто = не показывать' : 'empty = hidden'}
+                  value={siteSettings.motd}
+                  onChange={(event) => patchForm({ motd: event.target.value })} />
+              </label>
+              <div className="settingsRow">
+                <span>
+                  {ru ? 'Авторизация/регистрация через Telegram' : 'Telegram sign-in / registration'}
+                  <div className="dim">{ru
+                    ? 'Скрывает кнопку Telegram на входе и в профиле и блокирует привязку/мини-приложение. Действует сразу, без передеплоя.'
+                    : 'Hides the Telegram button on login/profile and blocks linking and the mini app. Applies instantly, no redeploy.'}</div>
+                </span>
+                <Toggle checked={telegramAuth} disabled={savingSettings} onChange={(value) => void toggleTelegramAuth(value)} />
+              </div>
+              {!serverAuth && <div className="dim">{ru ? 'Требуется база данных' : 'Requires the database'}</div>}
+              <button className="menuButton" disabled={savingSettings || !serverAuth} onClick={() => void saveSiteSettings()}>
+                {savingSettings ? '…' : (ru ? 'Сохранить настройки' : 'Save settings')}
+              </button>
+              <div className="dim">
+                {ru ? 'Дефолты и лимиты применяются у игроков при загрузке страницы/открытии онлайна.' : 'Defaults and limits reach players on page load / when they open the online screen.'}
+              </div>
+            </div>
           </div>
         )}
 
