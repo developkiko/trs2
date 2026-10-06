@@ -128,6 +128,7 @@ export type ServerMessage = z.infer<typeof serverMessageSchema>;
 export const lobbyEntrySchema = z.object({
   id: z.string(),
   name: z.string(),
+  mapId: z.string(),
   mapName: z.string(),
   hostName: z.string(),
   players: z.number().int(),

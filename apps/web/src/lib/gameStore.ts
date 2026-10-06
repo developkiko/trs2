@@ -9,6 +9,7 @@ import {
   ALL_FACTION_NAMES,
   TILE_SIZE,
   T,
+  UNIT_LABELS,
   UNIT_NAMES,
   type Lang,
   type PathPreview,
@@ -29,6 +30,25 @@ export type Screen = 'loading' | 'login' | 'menu' | 'setup' | 'game' | 'settings
 export interface SessionUser {
   username: string;
   role: 'user' | 'admin';
+}
+
+export interface BattleLogEntry {
+  id: number;
+  time: number;
+  text: string;
+}
+
+export interface FactionMatchStats {
+  kills: number;
+  losses: number;
+  captured: number;
+  raised: number;
+}
+
+export interface MatchStats {
+  startedAt: number;
+  rounds: number;
+  perFaction: Record<string, FactionMatchStats>;
 }
 
 export interface CloudMap {
@@ -146,7 +166,9 @@ interface GameStoreState {
   attackTargetIndex: number;
   version: number;
   turnFlash: { faction: number; label: string; id: number } | null;
-  victory: { winnerTeam: number | null; winners: string } | null;
+  victory: { winnerTeam: number | null; winners: string; winnerFactions: number[] } | null;
+  battleLog: BattleLogEntry[];
+  matchStats: MatchStats;
   fps: number;
   gameStartedAt: number;
 
@@ -449,8 +471,68 @@ function collectFxFromEvents(events: GameEvent[], engine: GameEngine): Fx[] {
   return fx;
 }
 
-function handleServerMessage(message: Record<string, unknown>): void {
-  const store = useGameStore.getState();
+let battleLogSeq = 1;
+
+/** Battle log + per-faction match stats accumulated from engine events. */
+function absorbEvents(events: GameEvent[], engine: GameEngine): { log: BattleLogEntry[]; stats: MatchStats } {
+  const state = useGameStore.getState();
+  const lang = state.lang;
+  const ru = lang === 'ru';
+  const stats: MatchStats = { startedAt: state.matchStats.startedAt, rounds: engine.round, perFaction: { ...state.matchStats.perFaction } };
+  if (!stats.startedAt) stats.startedAt = Date.now();
+  const factionStats = (faction: number): FactionMatchStats => {
+    const key = String(faction);
+    if (!stats.perFaction[key]) stats.perFaction[key] = { kills: 0, losses: 0, captured: 0, raised: 0 };
+    return stats.perFaction[key];
+  };
+
+  // unit id -> {type, faction}: living units first, then event snapshots (the dead)
+  const known = new Map<number, { type: number; faction: number }>();
+  for (const unit of engine.units) known.set(unit.id, { type: unit.type, faction: unit.faction });
+  for (const event of events) {
+    if (event.type === 'unitDied') known.set(event.unit.id, { type: event.unit.type, faction: event.unit.faction });
+    if (event.type === 'raised') known.set(event.unit.id, { type: event.unit.type, faction: event.unit.faction });
+  }
+  const labelOf = (id: number): string => {
+    const info = known.get(id);
+    const name = info ? UNIT_LABELS[lang][info.type] ?? `#${id}` : `#${id}`;
+    const faction = info?.faction;
+    const who = faction !== undefined ? engine.players.find((player) => player.faction === faction)?.nickname ?? `P${faction + 1}` : '';
+    return who ? `${who} · ${name}` : name;
+  };
+
+  const log: BattleLogEntry[] = [];
+  const killerOf = new Map<number, number>();
+  for (const event of events) {
+    if (event.type === 'strike') {
+      killerOf.set(event.defenderId, event.attackerId);
+      const suffix = event.killed ? (ru ? ' — убит' : ' — killed') : event.poisoned ? (ru ? ' — отравлен' : ' — poisoned') : '';
+      log.push({ id: battleLogSeq++, time: Date.now(), text: `${labelOf(event.attackerId)} → ${labelOf(event.defenderId)}: −${event.damage}${suffix}` });
+    } else if (event.type === 'unitDied') {
+      factionStats(event.unit.faction).losses += 1;
+      const killer = killerOf.get(event.unit.id);
+      if (killer !== undefined) {
+        const killerFaction = known.get(killer)?.faction;
+        if (killerFaction !== undefined) factionStats(killerFaction).kills += 1;
+      }
+      log.push({ id: battleLogSeq++, time: Date.now(), text: `${labelOf(event.unit.id)} ${ru ? 'погиб' : 'died'}` });
+    } else if (event.type === 'captured') {
+      factionStats(event.faction).captured += 1;
+      const who = engine.players.find((player) => player.faction === event.faction)?.nickname ?? `P${event.faction + 1}`;
+      const castle = event.toTile % 2 === 1;
+      log.push({ id: battleLogSeq++, time: Date.now(), text: `${who}: ${ru ? (castle ? 'захвачен замок' : 'захвачена деревня') : castle ? 'captured a castle' : 'captured a village'}` });
+    } else if (event.type === 'raised') {
+      const raiserFaction = known.get(event.byUnitId)?.faction;
+      if (raiserFaction !== undefined) factionStats(raiserFaction).raised += 1;
+      log.push({ id: battleLogSeq++, time: Date.now(), text: `${labelOf(event.byUnitId)}: ${ru ? 'поднят скелет' : 'raised a skeleton'}` });
+    } else if (event.type === 'levelUp') {
+      log.push({ id: battleLogSeq++, time: Date.now(), text: `${labelOf(event.unitId)}: ${ru ? `уровень ${event.level}` : `level ${event.level}`}` });
+    }
+  }
+  return { log, stats };
+}
+
+function handleServerMessage(message: Record<string, unknown>): void {  const store = useGameStore.getState();
   const type = message.t as string;
 
   if (type === 'pong') {
@@ -499,6 +581,7 @@ function handleServerMessage(message: Record<string, unknown>): void {
   if (type === 'started') {
     const snapshot = message.snapshot as import('@trs/shared').WireSnapshot;
     applyOnlineSnapshot(snapshot, []);
+    useGameStore.setState({ battleLog: [], matchStats: { startedAt: Date.now(), rounds: 0, perFaction: {} } });
     setOnline({ status: 'running' });
     applyTimer();
     useGameStore.setState({ screen: 'game' });
@@ -563,6 +646,7 @@ function applyOnlineSnapshot(wire: import('@trs/shared').WireSnapshot, events: G
         .join(', ')
     : '';
   const flashFaction = turnStarted && turnStarted.type === 'turnStarted' ? turnStarted.faction : null;
+  const { log: newLog, stats: newStats } = absorbEvents(events, engine);
 
   useGameStore.setState((state) => ({
     engine,
@@ -570,6 +654,8 @@ function applyOnlineSnapshot(wire: import('@trs/shared').WireSnapshot, events: G
     viewUnits: engine.units.map(toViewUnit),
     graves: engine.graves.map((grave) => ({ ...grave })),
     fxQueue: [...state.fxQueue, ...fx].slice(-64),
+    battleLog: [...newLog, ...state.battleLog].slice(-80),
+    matchStats: newStats,
     selectedUnitId: flashFaction !== null ? null : state.selectedUnitId,
     pathPreview: null,
     attackMode: false,
@@ -580,7 +666,7 @@ function applyOnlineSnapshot(wire: import('@trs/shared').WireSnapshot, events: G
           id: Date.now(),
         }
       : state.turnFlash,
-    victory: finished ? { winnerTeam: engine.winnerTeam, winners: winnerNames } : state.victory,
+    victory: finished ? { winnerTeam: engine.winnerTeam, winners: winnerNames, winnerFactions: [...engine.winnerFactions] } : state.victory,
   }));
 
   // online: bought units get selected+locked with their move grid
@@ -730,6 +816,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   fps: 0,
   gameStartedAt: 0,
   fxQueue: [],
+  battleLog: [],
+  matchStats: { startedAt: 0, rounds: 0, perFaction: {} },
   buyModal: null,
   unitInfo: null,
   tileInfo: null,
@@ -1048,6 +1136,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       inspect: null,
       lockedUnitId: null,
       victory: null,
+      battleLog: [],
+      matchStats: { startedAt: Date.now(), rounds: 0, perFaction: {} },
       turnFlash: {
         faction: engine.currentFaction,
         label: engine.players.find((player) => player.faction === engine.currentFaction)?.nickname ?? '',
@@ -1521,6 +1611,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         attackMode: false,
         victory: null,
         turnFlash: null,
+        battleLog: [],
+        matchStats: { startedAt: Date.now(), rounds: 0, perFaction: {} },
         gameStartedAt: Date.now(),
         screen: 'game',
         aiFactions,
@@ -1806,6 +1898,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const { engine, viewUnits, fxQueue } = get();
     if (!engine) return;
     playSoundsForEvents(events);
+    const { log: newLog, stats: newStats } = absorbEvents(events, engine);
     const byId = new Map(viewUnits.map((unit) => [unit.id, unit]));
     const nextFx = [...fxQueue];
 
@@ -1883,7 +1976,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const winnerNames = engine.winnerFactions
         .map((faction) => engine.players.find((player) => player.faction === faction)?.nickname ?? `P${faction + 1}`)
         .join(', ');
-      victory = { winnerTeam: engine.winnerTeam, winners: winnerNames };
+      victory = { winnerTeam: engine.winnerTeam, winners: winnerNames, winnerFactions: [...engine.winnerFactions] };
     }
 
     // release the selection lock once the locked unit finished (or died)
@@ -1896,6 +1989,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       graves: engine.graves.map((grave) => ({ ...grave })),
       fxQueue: nextFx.slice(-64),
       victory,
+      battleLog: [...newLog, ...get().battleLog].slice(-80),
+      matchStats: newStats,
       lockedUnitId: stillLocked ? locked : null,
       version: get().version + 1,
     });

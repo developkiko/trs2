@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { LobbyEntry } from '@trs/shared';
 import Toggle from '@/components/ui/Toggle';
 import { tr, useGameStore, type OnlinePlayer, type VictoryMode } from '@/lib/gameStore';
+import MiniMapCanvas, { resolveLobbyMap } from './MiniMapCanvas';
 import { IconCoin } from './icons';
 
 function PlayerChipModal({ player, host, onClose }: { player: OnlinePlayer; host: boolean; onClose: () => void }) {
@@ -275,6 +276,9 @@ export default function OnlineScreen() {
           {lobbies.length === 0 && <div className="dim">{ru ? 'Пока пусто — создай комнату первым' : 'Empty — create the first room'}</div>}
           {lobbies.map((lobby) => (
             <div key={lobby.id} className="lobbyRow">
+              <span className="lobbyThumb" title={lobby.mapName}>
+                <MiniMapCanvas map={resolveLobbyMap(lobby.mapId)} />
+              </span>
               <span className="lobbyName">{lobby.name}</span>
               <span className="dim">{lobby.mapName} · {lobby.hostName}</span>
               <button className="menuButton compact" onClick={() => { useGameStore.setState({ onlineNotice: null }); connectOnline(lobby.id); }}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CanvasRenderer } from '@trs/renderer';
 import { useGameStore } from '@/lib/gameStore';
 import Hud from './Hud';
@@ -10,6 +10,7 @@ import UnitInfoModal from './UnitInfoModal';
 import TileInfoModal from './TileInfoModal';
 import VictoryOverlay from './VictoryOverlay';
 import GameMenuModal from './GameMenuModal';
+import BattleLog from './BattleLog';
 
 export default function GameScreen() {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -23,6 +24,20 @@ export default function GameScreen() {
   const turnFlash = useGameStore((state) => state.turnFlash);
   const engine = useGameStore((state) => state.engine);
   const settings = useGameStore((state) => state.settings);
+  const [logOpen, setLogOpen] = useState(false);
+
+  const zoomBy = (delta: number) => {
+    const current = store.getState();
+    if (current.map) rendererRef.current?.changeZoom(current.map, delta);
+  };
+  const recenterCamera = () => {
+    const current = store.getState();
+    if (!rendererRef.current || !current.map || !current.engine) return;
+    const king = current.engine.units.find((unit) => unit.faction === current.engine!.currentFaction && unit.type === 9)
+      ?? current.engine.units.find((unit) => unit.faction === current.engine!.currentFaction);
+    if (king) rendererRef.current.centerOn(current.map, king.x, king.y);
+    else rendererRef.current.centerOn(current.map, Math.floor(current.map.width / 2), Math.floor(current.map.height / 2));
+  };
 
   useEffect(() => {
     const state = store.getState();
@@ -359,6 +374,13 @@ export default function GameScreen() {
     <div className="gameShell">
       <div ref={hostRef} className="canvasHost" />
       <Hud />
+      <div className="mapSideControls">
+        <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'Приблизить' : 'Zoom in'} onClick={() => zoomBy(0.25)}>+</button>
+        <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'Отдалить' : 'Zoom out'} onClick={() => zoomBy(-0.25)}>−</button>
+        <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'К текущему юниту' : 'Center on the current unit'} onClick={recenterCamera}>⌖</button>
+        <button className="sideControlBtn" title={useGameStore.getState().lang === 'ru' ? 'Журнал боя' : 'Battle log'} onClick={() => setLogOpen(!logOpen)}>≡</button>
+      </div>
+      <BattleLog open={logOpen} onClose={() => setLogOpen(false)} />
       <ActionPanel rendererRef={rendererRef} />
       <BuyModal />
       <UnitInfoModal />

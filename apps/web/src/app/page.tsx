@@ -12,6 +12,7 @@ import OnlineScreen from '@/components/OnlineScreen';
 import { SettingsScreen, ProfileScreen } from '@/components/MenuScreens';
 import AdminScreen from '@/components/AdminScreen';
 import SupportScreen from '@/components/SupportScreen';
+import UpdateBanner from '@/components/UpdateBanner';
 
 export default function Page() {
   const screen = useGameStore((state) => state.screen);
@@ -35,33 +36,40 @@ export default function Page() {
     }
   }, [init]);
 
+  const shell = (content: React.ReactNode) => (
+    <>
+      {content}
+      <UpdateBanner />
+    </>
+  );
+
   switch (screen) {
     case 'loading':
-      return (
+      return shell(
         <main className="menuShell">
           <div className="panel menuPanel"><h1 className="brandTitle">The Real Skirmish</h1><p className="loadingText">…</p></div>
         </main>
       );
     case 'login':
-      return <LoginScreen />;
+      return shell(<LoginScreen />);
     case 'menu':
-      return <MainMenu />;
+      return shell(<MainMenu />);
     case 'setup':
-      return <SetupScreen />;
+      return shell(<SetupScreen />);
     case 'game':
-      return <GameScreen />;
+      return shell(<GameScreen />);
     case 'editor':
-      return <EditorScreen />;
+      return shell(<EditorScreen />);
     case 'online':
-      return <OnlineScreen />;
+      return shell(<OnlineScreen />);
     case 'settings':
-      return <SettingsScreen />;
+      return shell(<SettingsScreen />);
     case 'profile':
-      return <ProfileScreen />;
+      return shell(<ProfileScreen />);
     case 'support':
-      return <SupportScreen />;
+      return shell(<SupportScreen />);
     case 'admin':
-      return <AdminScreen />;
+      return shell(<AdminScreen />);
     default:
       return null;
   }

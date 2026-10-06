@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 interface LobbyEntryData {
   id: string;
   name: string;
+  mapId: string;
   mapName: string;
   hostName: string;
   players: number;

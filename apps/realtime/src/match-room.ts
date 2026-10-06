@@ -622,6 +622,7 @@ export class MatchRoom extends DurableObject {
         body: JSON.stringify({
           id: this.config.matchId,
           name: this.config.name,
+          mapId: this.config.mapId,
           mapName: this.mapName(),
           hostName: this.players.find((player) => player.uid === this.hostUid)?.name ?? '?',
           players: seated,
