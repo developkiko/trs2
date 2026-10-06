@@ -3,7 +3,7 @@ import { ABILITY, type EngineUnit, type GameEngine } from '../core/game';
 import type { Rng } from '../core/rng';
 
 export interface AiIntent {
-  kind: 'move' | 'attack' | 'siege' | 'buy' | 'wait' | 'healAlly' | 'raiseSkeleton';
+  kind: 'move' | 'attack' | 'siege' | 'buy' | 'wait' | 'raiseSkeleton';
   unitId?: number;
   x?: number;
   y?: number;
@@ -37,13 +37,11 @@ function effectivePower(engine: GameEngine, unit: EngineUnit): number {
 function estimateDamage(engine: GameEngine, attacker: EngineUnit, ax: number, ay: number, target: EngineUnit): number {
   const data = engine.getUnitData(attacker.type);
   const targetData = engine.getUnitData(target.type);
-  if (!data || !targetData) return 5;
+  if (!data || !targetData) return 0;
   const tile = engine.tiles[target.y * engine.width + target.x];
-  let atk = Math.floor((data.attackMin + data.attackMax) / 2) + attacker.attackBonus + (attacker.level - 1);
-  let def = targetData.defence + target.defenceBonus + (target.level - 1) + engine.getTerrainDefence(tile);
-  if (attacker.poisonTurns > 0) atk -= 15;
-  if (target.poisonTurns > 0) def -= 10;
-  return Math.max(5, atk - def);
+  const atk = Math.floor((data.attackMin + data.attackMax) / 2) + attacker.attackBonus + (attacker.level - 1) * 2;
+  const def = targetData.defence + target.defenceBonus + (target.level - 1) * 2 + engine.getTerrainDefence(tile);
+  return Math.max(0, Math.floor(((atk - def) * attacker.hp) / 100));
 }
 
 function collectGoals(engine: GameEngine, faction: number): Goal[] {
@@ -52,8 +50,9 @@ function collectGoals(engine: GameEngine, faction: number): Goal[] {
     for (let x = 0; x < engine.width; x += 1) {
       const tile = engine.tiles[y * engine.width + x];
       const type = engine.getTileType(tile);
+      // Original AI scoring: enemy castle +300, enemy village (type 8) +200.
       if (type === 9 && getBuildingOwner(tile) !== faction + 1) goals.push({ x, y, weight: 300 });
-      else if (type === 7 && getBuildingOwner(tile) !== faction + 1) goals.push({ x, y, weight: 200 });
+      else if (type === 8 && getBuildingOwner(tile) !== faction + 1) goals.push({ x, y, weight: 200 });
     }
   }
   for (const unit of engine.units) {
@@ -74,7 +73,7 @@ function scorePosition(engine: GameEngine, unit: EngineUnit, x: number, y: numbe
   const tile = engine.tiles[y * engine.width + x];
   const type = engine.getTileType(tile);
   score += engine.getTerrainDefence(tile) * 2;
-  if (unit.hp < 50 && (type === 7 || type === 9) && getBuildingOwner(tile) === unit.faction + 1) {
+  if (unit.hp < 50 && (type === 8 || type === 9) && getBuildingOwner(tile) === unit.faction + 1) {
     score += 100 - unit.hp;
   }
   return score;
@@ -85,9 +84,10 @@ function scoreAttack(engine: GameEngine, attacker: EngineUnit, ax: number, ay: n
   const def = effectivePower(engine, target);
   const dist = manhattan(ax, ay, target.x, target.y);
   const targetData = engine.getUnitData(target.type);
-  const canCounter = dist === 1 && (targetData?.minAttackRange ?? 1) === 1 && !engine.hasAbility(target.type, ABILITY.SIEGE);
+  const canCounter = dist === 1 && (targetData?.minAttackRange ?? 1) === 1;
   let score = canCounter ? atk * 1.5 - def * 0.5 : atk * 2;
   if (target.type === KING) score += 25;
+  if (target.type === 11) score += 100; // crystals are a priority target (MD.java:7560)
   const damage = estimateDamage(engine, attacker, ax, ay, target);
   score += damage >= target.hp ? 60 : damage * 0.5;
   return score;
@@ -173,8 +173,8 @@ function planUnitAction(engine: GameEngine, unit: EngineUnit, faction: number): 
     return [{ kind: 'wait', unitId: unit.id }];
   }
 
-  // Sorceress raises skeletons from adjacent graves first (MD.java:3726).
-  if (engine.hasAbility(unit.type, ABILITY.SUMMON)) {
+  // Wizard (bit 5) raises skeletons from adjacent graves first (MD.java:3726).
+  if (engine.hasAbility(unit.type, ABILITY.RAISE)) {
     const grave = engine.graves.find((candidate) => manhattan(candidate.x, candidate.y, unit.x, unit.y) === 1 && !engine.unitAt(candidate.x, candidate.y));
     if (grave) {
       const result = engine.raiseSkeleton(unit.id);
@@ -182,7 +182,7 @@ function planUnitAction(engine: GameEngine, unit: EngineUnit, faction: number): 
     }
   }
 
-  const immobileFire = engine.hasAbility(unit.type, ABILITY.NO_MOVE_ATTACK);
+  const immobileFire = engine.hasAbility(unit.type, ABILITY.STATIONARY);
   const goals = collectGoals(engine, faction);
   const reach = engine.computeReachable(unit.id);
 
@@ -235,17 +235,6 @@ function planUnitAction(engine: GameEngine, unit: EngineUnit, faction: number): 
     if (result.ok) {
       intents.push({ kind: 'attack', unitId: unit.id, targetId: bestAttack });
       return intents;
-    }
-  }
-
-  // Heal an adjacent wounded ally before idling (sorceress/lizard HEAL ability).
-  if (engine.hasAbility(unit.type, ABILITY.HEAL)) {
-    const ally = engine.units.find(
-      (candidate) => candidate.faction === unit.faction && candidate.id !== unit.id && manhattan(candidate.x, candidate.y, unit.x, unit.y) === 1 && candidate.hp <= candidate.maxHp - 15,
-    );
-    if (ally) {
-      const result = engine.healAlly(unit.id, ally.id);
-      if (result.ok) return [...intents, { kind: 'healAlly', unitId: unit.id, targetId: ally.id }];
     }
   }
 

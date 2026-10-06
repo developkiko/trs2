@@ -23,7 +23,7 @@ export function loadUnitDataByType(): Record<number, UnitData> {
 }
 
 export function makeMap(width: number, height: number, opts: { fill?: number; tiles?: Array<[number, number, number]>; units?: MapUnit[] } = {}): EngineOptions['map'] {
-  const fill = opts.fill ?? 17; // snow: the basic walkable AE2 terrain
+  const fill = opts.fill ?? 18; // grass (type 1, 1 step): the basic walkable terrain
   const tiles = new Uint8Array(width * height).fill(fill);
   for (const [x, y, tile] of opts.tiles ?? []) {
     tiles[y * width + x] = tile;
@@ -70,15 +70,18 @@ export const T = {
   CRYSTALL: 11,
 } as const;
 
-// Common tile ids (tiles0.prop: 0-14 water, 15/16 forest, 17 snow, 21-27 road...)
+// Common tile ids (original 2.5 tiles0.prop: 0-14 water, 15/16 forest,
+// 17 mountain, 18 grass, 19 hill, 20-26 road, 28-30 bridge, 31/32/34 town,
+// 36 ruin, 37 neutral village...)
 export const TILE = {
   ROAD: 21,
-  SNOW: 17,
+  GRASS: 18,
   FOREST: 15,
-  HILL: 18,
-  MOUNTAIN: 19,
+  HILL: 19,
+  MOUNTAIN: 17,
   WATER: 0,
   BRIDGE: 28,
+  TOWN: 31,
   VILLAGE_NEUTRAL: 37,
   RUIN_NEUTRAL: 36,
   CASTLE_NEUTRAL: 99,

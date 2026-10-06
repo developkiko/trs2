@@ -274,7 +274,6 @@ export class MatchRoom extends DurableObject {
         case 'attack': result = this.engine.attack(intent.unitId!, intent.targetId!); break;
         case 'siege': result = this.engine.siege(intent.unitId!, intent.x!, intent.y!); break;
         case 'wait': result = this.engine.waitUnit(intent.unitId!); break;
-        case 'healAlly': result = this.engine.healAlly(intent.unitId!, intent.targetId); break;
         case 'raiseSkeleton': result = this.engine.raiseSkeleton(intent.unitId!); break;
         default: break;
       }
@@ -402,15 +401,6 @@ export class MatchRoom extends DurableObject {
         break;
       case 'capture':
         result = this.engine.capture(unitId);
-        break;
-      case 'repairRuin':
-        result = this.engine.repairRuin(unitId);
-        break;
-      case 'healAlly':
-        result = this.engine.healAlly(unitId, targetId >= 0 ? targetId : undefined);
-        break;
-      case 'repairSelf':
-        result = this.engine.repairSelf(unitId);
         break;
       case 'raiseSkeleton':
         result = this.engine.raiseSkeleton(unitId);

@@ -105,8 +105,8 @@ describe('victory conditions', () => {
 });
 
 describe('road movement (item 16 regression)', () => {
-  it('soldier walks a full road strip: 4 tiles deep', () => {
-    // horizontal road strip across snow
+  it('soldier walks a full road strip: 5 tiles deep', () => {
+    // horizontal road strip across grass
     const tiles: Array<[number, number, number]> = [];
     for (let x = 0; x < 11; x += 1) tiles.push([x, 5, TILE.ROAD]);
     const engine = makeEngine(makeMap(11, 11, { tiles, units: [{ type: T.SOLDIER, faction: 0, x: 2, y: 5 }] }));
@@ -114,9 +114,9 @@ describe('road movement (item 16 regression)', () => {
     const { cost, reachable } = engine.computeReachable(soldier.id);
     expect(cost[3][5]).toBe(1);
     expect(cost[4][5]).toBe(2);
-    expect(cost[6][5]).toBe(4);
-    expect(reachable[6][5]).toBe(true);
-    expect(reachable[7][5]).toBe(false); // 5th tile is beyond range 4
+    expect(cost[7][5]).toBe(5);
+    expect(reachable[7][5]).toBe(true);
+    expect(reachable[8][5]).toBe(false); // 6th tile is beyond range 5
   });
 
   it('bought soldier on an empty castle keeps full range through the road', () => {
@@ -139,7 +139,13 @@ describe('road movement (item 16 regression)', () => {
     const { cost, reachable } = engine.computeReachable(soldier.id);
     expect(cost[6][5]).toBe(3);
     expect(reachable[6][5]).toBe(true);
-    expect(reachable[7][5]).toBe(true); // 3 + 1 = 4 = range
-    expect(reachable[8][5]).toBe(false); // would cost 5
+    expect(reachable[8][5]).toBe(true); // 3 + 1 + 1 = 5 = range
+    expect(reachable[9][5]).toBe(false); // would cost 6
+    // and the classic original rule: one mountain is crossable, two never
+    const wall: Array<[number, number, number]> = [[6, 5, TILE.MOUNTAIN], [7, 5, TILE.MOUNTAIN], [8, 5, TILE.MOUNTAIN]];
+    const engine2 = makeEngine(makeMap(11, 11, { tiles: wall, units: [{ type: T.SOLDIER, faction: 0, x: 5, y: 5 }] }));
+    const reach2 = engine2.computeReachable(engine2.units[0].id);
+    expect(reach2.reachable[6][5]).toBe(true);  // first mountain
+    expect(reach2.reachable[7][5]).toBe(false); // second mountain: 3+3=6 > 5
   });
 });

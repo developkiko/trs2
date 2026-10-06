@@ -42,7 +42,7 @@ describe('turn & economy', () => {
     expect(ownSoldier.hp).toBe(70);
   });
 
-  it('poison expires after two ticks', () => {
+  it('poison deals no health damage and expires after two ticks (original: -10/-10 stats only)', () => {
     const engine = makeEngine(makeMap(11, 11, {
       units: [{ type: T.SOLDIER, faction: 0, x: 5, y: 5 }, { type: T.SOLDIER, faction: 1, x: 9, y: 9 }],
     }));
@@ -50,12 +50,12 @@ describe('turn & economy', () => {
     soldier.poisonTurns = 2;
     soldier.hp = 100;
     engine.endTurn(); // -> faction 1 (nothing)
-    engine.endTurn(); // -> faction 0: tick 1
-    expect(soldier.hp).toBe(90);
+    engine.endTurn(); // -> faction 0: tick 1 — no hp loss
+    expect(soldier.hp).toBe(100);
     expect(soldier.poisonTurns).toBe(1);
     engine.endTurn();
     engine.endTurn(); // tick 2
-    expect(soldier.hp).toBe(80);
+    expect(soldier.hp).toBe(100);
     expect(soldier.poisonTurns).toBe(0);
   });
 
@@ -80,7 +80,7 @@ describe('turn & economy', () => {
     expect(engine.graves).toHaveLength(0);
   });
 
-  it('holy aura buffs allies within 2 at end of turn; buffs expire two turns later', () => {
+  it('holy aura: +10 attack, applied the moment the wisp finishes (wait), expires at the ally turn start', () => {
     const engine = makeEngine(makeMap(11, 11, {
       units: [
         { type: T.WISP, faction: 0, x: 5, y: 5 },
@@ -93,19 +93,18 @@ describe('turn & economy', () => {
     const near = engine.units.find((u) => u.x === 5 && u.y === 7)!;
     const far = engine.units.find((u) => u.x === 5 && u.y === 8)!;
 
-    const endOfF0 = engine.endTurn(); // f0 ends turn: holy applied
-    expect(endOfF0.events.some((event) => event.type === 'holyBuffed')).toBe(true);
-    expect(near.buffTurns).toBe(2);
-    expect(near.attackBonus).toBe(15);
-    expect(near.defenceBonus).toBe(10);
+    const waitResult = engine.waitUnit(wisp.id); // finishing the unit applies the aura immediately
+    expect(waitResult.events.some((event) => event.type === 'holyBuffed')).toBe(true);
+    expect(near.buffTurns).toBe(1);
+    expect(near.attackBonus).toBe(10);
+    expect(near.defenceBonus).toBe(0);
     expect(far.buffTurns).toBe(0);
 
-    // wisp leaves the field; existing buff must now tick down and expire
+    // wisp leaves the field; the existing buff ticks down and expires
     engine.units.splice(engine.units.indexOf(wisp), 1);
-    engine.endTurn(); // f1 ends -> f0 turn start: buff 2->1
+    engine.endTurn(); // f0 ends -> f1 turn
     expect(near.buffTurns).toBe(1);
-    expect(near.attackBonus).toBe(15);
-    engine.endTurn(); // f0 ends
+    expect(near.attackBonus).toBe(10);
     engine.endTurn(); // f1 ends -> f0 turn start: buff 1->0, cleared
     expect(near.buffTurns).toBe(0);
     expect(near.attackBonus).toBe(0);

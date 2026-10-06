@@ -7,10 +7,10 @@ import { GameEngine, UNIT_TYPE } from '../src/core/game';
 import { loadTileset, loadUnitDataByType } from './fixtures';
 
 /* Move Lab (s12): the movement regression map shipped with the game.
-   The hero spawns at (7,7) between two mountain walls: a SINGLE column at
-   x=6 (one mountain is crossable: 3+1=4) and a DOUBLE column at x=8..9
-   (3+3=6 > 4, blocked). Water lane at y=9, forest y=10, hill y=11, road
-   lane with an ally/enemy pair at y=2. */
+   The hero (king, moveRange 5) spawns at (7,7) between two mountain walls:
+   a SINGLE column at x=6 (one mountain is crossable: 3+1=4 <= 5) and a DOUBLE
+   column at x=8..9 (3+3=6 > 5, blocked). Water lane at y=9, forest y=10,
+   hill y=11, road lane with an ally/enemy pair at y=2. */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const assetsRoot = path.resolve(here, '../../../apps/web/public/assets');
 const mapJson = readFileSync(path.join(assetsRoot, 'maps/skirmish/s12.json'), 'utf8');
@@ -37,30 +37,31 @@ describe('Move Lab (s12) movement rules', () => {
   it('map loads with the intended terrain lanes and remapped buildings', () => {
     const engine = makeLabEngine();
     expect(engine.tileAt(7, 2)).toBe(22);   // road lane
-    expect(engine.tileAt(6, 7)).toBe(19);   // single mountain wall
-    expect(engine.tileAt(8, 7)).toBe(19);   // double mountain wall
-    expect(engine.tileAt(9, 7)).toBe(19);   // ...second tile of it
+    expect(engine.tileAt(6, 7)).toBe(17);   // single mountain wall
+    expect(engine.tileAt(8, 7)).toBe(17);   // double mountain wall
+    expect(engine.tileAt(9, 7)).toBe(17);   // ...second tile of it
+    expect(engine.tileAt(7, 6)).toBe(18);   // grass plain
     expect(engine.tileAt(7, 9)).toBe(0);    // water lane
     expect(engine.tileAt(7, 10)).toBe(15);  // forest lane
-    expect(engine.tileAt(7, 11)).toBe(18);  // hill lane
+    expect(engine.tileAt(7, 11)).toBe(19);  // hill lane
     expect(engine.tileAt(2, 12)).toBe(101); // blue castle (remapped from raw 40)
     expect(engine.tileAt(12, 12)).toBe(103);// red castle (remapped from raw 42)
     expect(engine.tileAt(7, 12)).toBe(99);  // neutral castle (remapped from raw 38)
   });
 
-  it('SINGLE mountain wall: one mountain can be crossed onto the snow behind it', () => {
+  it('SINGLE mountain wall: one mountain can be crossed onto the grass behind it', () => {
     const engine = makeLabEngine();
     const hero = engine.unitAt(7, 7)!;
     expect(hero.type).toBe(UNIT_TYPE.KING);
     const { cost, reachable } = engine.computeReachable(hero.id);
     expect(cost[6][7]).toBe(3);              // step onto the mountain
     expect(reachable[6][7]).toBe(true);
-    expect(cost[5][7]).toBe(4);              // ...and one snow tile behind it
+    expect(cost[5][7]).toBe(4);              // ...and one grass tile behind it
     expect(reachable[5][7]).toBe(true);
     expect(engine.findPath(hero.id, 5, 7)).not.toBeNull();
   });
 
-  it('DOUBLE mountain wall: the second mountain is out of reach (3+3 > 4)', () => {
+  it('DOUBLE mountain wall: the second mountain is out of reach (3+3 > 5)', () => {
     const engine = makeLabEngine();
     const hero = engine.unitAt(7, 7)!;
     const { cost, reachable } = engine.computeReachable(hero.id);
@@ -76,16 +77,16 @@ describe('Move Lab (s12) movement rules', () => {
     const engine = makeLabEngine();
     const hero = engine.unitAt(7, 7)!;
     const { cost, reachable } = engine.computeReachable(hero.id);
-    expect(cost[7][9]).toBe(4);              // snow + one water tile
+    expect(cost[7][9]).toBe(4);              // grass + one water tile
     expect(reachable[7][9]).toBe(true);
     expect(engine.findPath(hero.id, 7, 9)).not.toBeNull();
   });
 
-  it('forest behind the water stays out of range (1 + 3 + 2 = 6 > 4)', () => {
+  it('forest behind the water stays out of range (1 + 3 + 2 = 6 > 5)', () => {
     const engine = makeLabEngine();
     const hero = engine.unitAt(7, 7)!;
     const { cost, reachable } = engine.computeReachable(hero.id);
-    expect(cost[7][8]).toBe(1);              // snow step towards the water
+    expect(cost[7][8]).toBe(1);              // grass step towards the water
     expect(reachable[7][10]).toBe(false);    // forest behind the water lane
   });
 
@@ -110,17 +111,20 @@ describe('Move Lab (s12) movement rules', () => {
     expect(cost[9][3]).toBe(2);              // straight over the double mountain wall
     expect(reachable[9][3]).toBe(true);
     expect(cost[11][3]).toBe(4);             // well past it
-    expect(cost[7][9]).toBe(6);              // water 6 tiles away, still reachable (range 6)
+    expect(cost[7][9]).toBe(6);              // water 6 tiles away, still reachable (range 7)
     expect(reachable[7][9]).toBe(true);
   });
 
-  it('crystall: water costs 1, mountains are impassable', () => {
+  it('crystall: water costs 3 (no discount), mountains are impassable', () => {
     const engine = makeLabEngine();
     const crystall = engine.unitAt(12, 8)!;
     expect(crystall.type).toBe(UNIT_TYPE.CRYSTALL);
     const { cost, reachable } = engine.computeReachable(crystall.id);
-    expect(cost[12][9]).toBe(1);             // water costs floating units 1
-    expect(cost[11][9]).toBe(2);
+    expect(cost[12][9]).toBe(3);             // water costs crystall the full 3 steps
+    expect(reachable[12][9]).toBe(true);     // 3 <= range 4
+    expect(reachable[11][9]).toBe(true);     // one water tile from the side: 1 grass + 3 water = 4
+    expect(cost[11][9]).toBe(4);
+    expect(reachable[10][9]).toBe(false);    // second water tile in the lane: 1 + 1 + 3 + 3 > 4
     // move it between the mountain walls: mountains are impassable for crystall
     crystall.x = 7; crystall.y = 4;
     const walls = engine.computeReachable(crystall.id);

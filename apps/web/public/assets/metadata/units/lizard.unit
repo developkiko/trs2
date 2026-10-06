@@ -1,6 +1,6 @@
-MoveRange 4
-Attack 60 60
-Defence 15
+MoveRange 5
+Attack 50 55
+Defence 10
 AttackRange 1 1
 Cost 300
 
@@ -12,4 +12,4 @@ CharPos 2 8 80
 CharPos 3 8 121
 CharPos 4 8 41
 
-HasProperty 12
+HasProperty 1

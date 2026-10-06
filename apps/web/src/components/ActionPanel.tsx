@@ -6,14 +6,14 @@ import { getBuildingOwner, mainTileToMiniIdx, UNIT_LABELS, TILE_LABELS } from '@
 import { ABILITY } from '@trs/engine';
 import type { EngineUnit } from '@trs/engine';
 import { tr, useGameStore } from '@/lib/gameStore';
-import { IconSwords, IconFlag, IconCastle, IconHourglass, IconRaiseSkeleton, IconHammer, IconHeart, IconCoin, IconEndTurn, IconChevronDown, IconChevronUp } from './icons';
+import { IconSwords, IconFlag, IconCastle, IconHourglass, IconRaiseSkeleton, IconCoin, IconEndTurn, IconChevronDown, IconChevronUp } from './icons';
 
 interface Props {
   rendererRef: RefObject<CanvasRenderer | null>;
 }
 
-const TERRAIN_RU = ['Дорога', 'Снег', 'Лес', 'Холм', 'Гора', 'Вода', 'Мост', 'Деревня', 'Руины', 'Замок', 'Вулкан', 'Снег'];
-const TERRAIN_EN = ['Road', 'Snow', 'Forest', 'Hill', 'Mountain', 'Water', 'Bridge', 'Village', 'Ruins', 'Castle', 'Volcano', 'Snow'];
+const TERRAIN_RU = ['Дорога', 'Трава', 'Лес', 'Холм', 'Гора', 'Вода', 'Мост', 'Город', 'Деревня', 'Замок', 'Лава'];
+const TERRAIN_EN = ['Road', 'Grass', 'Forest', 'Hill', 'Mountain', 'Water', 'Bridge', 'Town', 'Village', 'Castle', 'Lava'];
 
 export default function ActionPanel({ rendererRef }: Props) {
   const lang = useGameStore((state) => state.lang);
@@ -26,8 +26,6 @@ export default function ActionPanel({ rendererRef }: Props) {
   const enterAttackMode = useGameStore((state) => state.enterAttackMode);
   const attackCurrentTarget = useGameStore((state) => state.attackCurrentTarget);
   const capture = useGameStore((state) => state.capture);
-  const repairRuin = useGameStore((state) => state.repairRuin);
-  const healAlly = useGameStore((state) => state.healAlly);
   const raiseSkeleton = useGameStore((state) => state.raiseSkeleton);
   const waitUnit = useGameStore((state) => state.waitUnit);
 
@@ -110,30 +108,23 @@ export default function ActionPanel({ rendererRef }: Props) {
   } else if (selected && !selected.finished) {
     const hasTargets = engine.getAttackTargets(selected.id).length > 0;
     const canSiege = engine.getSiegeTargets(selected.id).length > 0;
-    if ((hasTargets || canSiege) && !(selected.moved && engine.hasAbility(selected.type, 19))) {
+    if ((hasTargets || canSiege) && !(selected.moved && engine.hasAbility(selected.type, ABILITY.STATIONARY))) {
       actions.push({ key: 'attack', label: <><IconSwords /> {tr(lang, 'attack')}</>, onClick: enterAttackMode, danger: true });
     }
     const grave = engine.graves.find((candidate) => Math.abs(candidate.x - selected.x) + Math.abs(candidate.y - selected.y) === 1);
-    if (engine.hasAbility(selected.type, ABILITY.SUMMON) && grave) {
+    if (engine.hasAbility(selected.type, ABILITY.RAISE) && grave) {
       actions.push({ key: 'raise', label: <><IconRaiseSkeleton /> {tr(lang, 'revive')}</>, onClick: raiseSkeleton });
-    }
-    if (map.tiles[selected.y * map.width + selected.x] === 36 && engine.hasAbility(selected.type, ABILITY.SKILLED_REPAIR)) {
-      actions.push({ key: 'repairRuin', label: <><IconHammer /> {tr(lang, 'repair')}</>, onClick: repairRuin });
     }
     const selTile = map.tiles[selected.y * map.width + selected.x];
     const selType = engine.getTileType(selTile);
     const selOwner = getBuildingOwner(selTile);
-    if ((selType === 7 || selType === 9) && selOwner !== faction + 1) {
-      if (selType === 7 && (engine.hasAbility(selected.type, ABILITY.CAPTURE_VILLAGE) || engine.hasAbility(selected.type, ABILITY.KING))) {
+    if ((selType === 8 || selType === 9) && selOwner !== faction + 1) {
+      if (selType === 8 && engine.hasAbility(selected.type, ABILITY.CAPTURE_VILLAGE)) {
         actions.push({ key: 'captureV', label: <><IconFlag /> {tr(lang, 'capture')}</>, onClick: capture });
       }
       if (selType === 9 && engine.hasAbility(selected.type, ABILITY.KING)) {
         actions.push({ key: 'captureC', label: <><IconCastle /> {tr(lang, 'capture')}</>, onClick: capture });
       }
-    }
-    const allyWounded = engine.units.some((unit) => unit.faction === selected.faction && unit.id !== selected.id && Math.abs(unit.x - selected.x) + Math.abs(unit.y - selected.y) === 1 && unit.hp < unit.maxHp);
-    if (engine.hasAbility(selected.type, ABILITY.HEAL) && allyWounded) {
-      actions.push({ key: 'heal', label: <><IconHeart /> {tr(lang, 'repair')}</>, onClick: healAlly });
     }
     actions.push({ key: 'wait', label: <><IconHourglass /> {ru ? 'Ждать' : 'Wait'}</>, onClick: waitUnit });
   }

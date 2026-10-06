@@ -1,10 +1,8 @@
-MoveRange 6
+MoveRange 4
 Attack 0 0
-Defence 0
+Defence 15
 AttackRange 0 0
-Cost 0
+Cost -1
 
 CharCount 0
 
-HasProperty 18
-HasProperty 1

@@ -58,35 +58,33 @@ export interface MovementContext {
   tiles: Uint8Array;
   units: EngineUnit[];
   tileset: TilesetData;
+  /** bit 0 (wyvern): every tile costs 1. */
   isFlying: boolean;
+  /** bit 1 (lizard): water costs 1. */
   isFloating: boolean;
-  /** Crystall: cannot enter mountains (original unitType==11 rule). */
+  /** Crystall (unitType 11): cannot enter mountains (original rule). */
   isSpecial: boolean;
   /** Occupant lookup ignoring a unit id (usually the mover). */
   unitAt(x: number, y: number, exceptId?: number): EngineUnit | null;
   getTileType(tile: number): number;
 }
 
-export function effectiveMoveRange(unit: EngineUnit, baseRange: number, units: EngineUnit[], hasAbility: (type: number, bit: number) => boolean): number {
-  let moveRange = baseRange;
-  if (unit.poisonTurns > 0) moveRange = Math.max(1, moveRange - 1);
-  for (const other of units) {
-    if (other.faction === unit.faction || !hasAbility(other.type, 17)) continue;
-    if (Math.abs(other.x - unit.x) + Math.abs(other.y - unit.y) <= 1) {
-      moveRange = Math.max(1, moveRange - 2);
-      break;
-    }
-  }
-  return moveRange;
+export function effectiveMoveRange(unit: EngineUnit, baseRange: number): number {
+  // Original: moveRangeBonus is never assigned anywhere (Unit.updateEffects
+  // resets it to 0), so nothing modifies the base range.
+  void unit;
+  return baseRange;
 }
 
 /**
  * Terrain step cost, faithful to the original getRequiredSteps:
- * - flying (wyvern): every tile costs 1 (flies over water, mountains, units)
+ * - flying (wyvern): every tile costs 1
  * - crystall: mountains impassable
- * - floating (wisp, crystall): water costs 1
+ * - floating (lizard, bit 1): water costs 1
  * - everyone else: plain terrain cost — water/mountain cost 3 and are
  *   passable (units wade through water), roads/bridges cost 1
+ * Enemy-occupied tiles are impassable for everyone (original returns 1000
+ * before any unit-type check — even the wyvern cannot fly over enemies).
  */
 export function getMoveCost(ctx: MovementContext, tile: number): number {
   const terrainType = ctx.getTileType(tile);
@@ -127,9 +125,10 @@ export function runDijkstra(ctx: MovementContext, unit: EngineUnit, moveRange: n
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
       const occupant = ctx.unitAt(nx, ny, unit.id);
       if (occupant) {
-        // Allies are passable but cannot host the destination; enemies block
-        // ground units, while flying and floating units pass over them.
-        if (occupant.faction !== unit.faction && !ctx.isFlying && !ctx.isFloating) continue;
+        // Allies are passable but cannot host the destination; enemy tiles
+        // are impassable for everyone (original getRequiredSteps returns
+        // 1000 for enemy-occupied tiles before any unit-type check).
+        if (occupant.faction !== unit.faction) continue;
       }
       const step = getMoveCost(ctx, ctx.tiles[ny * width + nx]);
       if (!Number.isFinite(step)) continue;

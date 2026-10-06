@@ -1,8 +1,8 @@
-MoveRange 4
-Attack 60 60
+MoveRange 5
+Attack 55 65
 Defence 20
 AttackRange 1 1
-Cost 400
+Cost 200
 
 CharCount 1
 

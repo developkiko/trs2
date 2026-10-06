@@ -173,8 +173,6 @@ interface GameStoreState {
   doSiege(x: number, y: number): void;
   buyUnit(type: number, x: number, y: number): boolean;
   capture(): void;
-  repairRuin(): void;
-  healAlly(): void;
   raiseSkeleton(): void;
   waitUnit(): void;
   endTurn(): void;
@@ -275,11 +273,6 @@ function applyAiIntent(intent: AiStep[number]): void {
     }
     case 'wait': {
       const result = engine.waitUnit(intent.unitId!);
-      if (result.ok) store.syncFromEngine(result.events);
-      break;
-    }
-    case 'healAlly': {
-      const result = engine.healAlly(intent.unitId!, intent.targetId);
       if (result.ok) store.syncFromEngine(result.events);
       break;
     }
@@ -1594,35 +1587,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const result = engine.capture(selectedUnitId);
     if (!result.ok) return;
     map?.tiles.set(engine.tiles);
-    get().syncFromEngine(result.events);
-    set({ selectedUnitId: null, version: get().version + 1 });
-  },
-
-  repairRuin() {
-    const { engine, selectedUnitId, map } = get();
-    if (!engine || selectedUnitId === null) return;
-    if (get().online?.status === 'running') {
-      get().sendIntent('repairRuin', { unitId: selectedUnitId });
-      set({ selectedUnitId: null });
-      return;
-    }
-    const result = engine.repairRuin(selectedUnitId);
-    if (!result.ok) return;
-    map?.tiles.set(engine.tiles);
-    get().syncFromEngine(result.events);
-    set({ selectedUnitId: null, version: get().version + 1 });
-  },
-
-  healAlly() {
-    const { engine, selectedUnitId } = get();
-    if (!engine || selectedUnitId === null) return;
-    if (get().online?.status === 'running') {
-      get().sendIntent('healAlly', { unitId: selectedUnitId });
-      set({ selectedUnitId: null });
-      return;
-    }
-    const result = engine.healAlly(selectedUnitId);
-    if (!result.ok) return;
     get().syncFromEngine(result.events);
     set({ selectedUnitId: null, version: get().version + 1 });
   },

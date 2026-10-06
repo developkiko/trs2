@@ -1,10 +1,9 @@
-import { customCastleTile, customRuinsTile, customVillageTile, getBuildingOwner } from '@trs/shared';
+import { customCastleTile, customVillageTile, getBuildingOwner } from '@trs/shared';
 import type { UnitData } from '@trs/shared';
 import { effectiveMoveRange, getMoveCost, reconstructPath, runDijkstra, type MovementContext } from './movement';
 import { Rng } from './rng';
 import {
   DEFAULT_RULES,
-  getLevelBonus,
   type EngineDeps,
   type EngineOptions,
   type EngineResult,
@@ -19,27 +18,21 @@ import {
 
 export const UNIT_TYPE = { SOLDIER: 0, ARCHER: 1, LIZARD: 2, WIZARD: 3, WISP: 4, SPIDER: 5, GOLEM: 6, CATAPULT: 7, WYVERN: 8, KING: 9, SKELETON: 10, CRYSTALL: 11 } as const;
 
+/**
+ * Original ability bits (Unit.java: HasProperty N sets bit N; the values
+ * below are the bit indexes the original code checks via hasProperty(1<<N)).
+ * The shipped .unit files only ever set 0-9; anything else is not in the game.
+ */
 export const ABILITY = {
-  FLYING: 0,
-  FLOATING: 1,
-  SKILLED_REPAIR: 2,
-  CAPTURE_VILLAGE: 3,
-  KING: 4,
-  ACCURATE: 5,
-  SUMMON: 6,
-  HEAL: 7,
-  HOLY: 8,
-  UNDEAD: 9,
-  POISONOUS: 10,
-  SIEGE: 11,
-  SON_OF_WATER: 12,
-  SON_OF_FOREST: 13,
-  SON_OF_MOUNTAIN: 14,
-  SON_OF_SKY: 15,
-  SON_OF_LIGHT: 16,
-  WEAKEN: 17,
-  SPECIAL: 18,
-  NO_MOVE_ATTACK: 19,
+  FLYING: 0,          // bit 0 (wyvern): every tile costs 1
+  AMPHIBIAN: 1,       // bit 1 (lizard): water costs 1, +10 atk / +15 def on water
+  CAPTURE_VILLAGE: 3, // bit 3 (soldier): captures villages & ruins
+  KING: 4,            // bit 4 (king): captures castles
+  RAISE: 5,           // bit 5 (wizard): raises a skeleton from an adjacent grave
+  ARCHER_AIM: 6,      // bit 6 (archer): +15 offence against flying
+  POISONOUS: 7,       // bit 7 (spider): poisons on hit (-10/-10 until poisoner's turn)
+  HOLY: 8,            // bit 8 (wisp): +10 offence aura for allies within 2 on finish
+  STATIONARY: 9,      // bit 9 (catapult): may not attack after moving
 } as const;
 
 const NEIGHBORS: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -214,9 +207,16 @@ export class GameEngine {
     return null;
   }
 
+  /**
+   * Terrain type of a tile. Building types follow the original tileset:
+   * 7 = town (heals anyone standing on it, not capturable, no income),
+   * 8 = village/ruin (soldier-capturable, +30 income, catapult-siegeable),
+   * 9 = castle (king-capturable, +50 income, buying).
+   */
   getTileType(tile: number): number {
     if (tile === 99) return 9;
-    if (tile >= 100 && tile < 112) return tile % 2 === 1 ? 9 : 7;
+    if (tile >= 100 && tile < 112) return tile % 2 === 1 ? 9 : 8;
+    if (tile === 36 || tile === 37) return 8;
     if (tile >= 120 && tile < 126) return 8;
     return this.tileset.tiles[tile]?.terrainType ?? 0;
   }
@@ -224,8 +224,7 @@ export class GameEngine {
   setBuildingOwner(tile: number, faction: number): number {
     const type = this.getTileType(tile);
     if (type === 9) return customCastleTile(faction);
-    if (type === 7) return customVillageTile(faction);
-    if (type === 8) return customRuinsTile(faction);
+    if (type === 8) return customVillageTile(faction);
     return tile;
   }
 
@@ -265,7 +264,7 @@ export class GameEngine {
 
   getAttackTargets(unitId: number, fromX?: number, fromY?: number): EngineUnit[] {
     const attacker = this.getUnit(unitId);
-    if (!attacker || this.hasAbility(attacker.type, ABILITY.SPECIAL)) return [];
+    if (!attacker) return [];
     const data = this.getUnitData(attacker.type);
     const min = data?.minAttackRange ?? 1;
     const max = data?.maxAttackRange ?? 1;
@@ -274,7 +273,6 @@ export class GameEngine {
     return this.units
       .filter((unit) => {
         if (unit.faction === attacker.faction) return false;
-        if (this.hasAbility(unit.type, ABILITY.SPECIAL)) return false;
         const distance = Math.abs(ox - unit.x) + Math.abs(oy - unit.y);
         return distance >= min && distance <= max;
       })
@@ -292,7 +290,7 @@ export class GameEngine {
     const data = this.getUnitData(unit.type);
     const min = data?.minAttackRange ?? 1;
     const max = data?.maxAttackRange ?? 1;
-    const isSiege = this.hasAbility(unit.type, ABILITY.SIEGE);
+    const isSiege = unit.type === UNIT_TYPE.CATAPULT;
     for (let x = 0; x < this.width; x += 1) {
       for (let y = 0; y < this.height; y += 1) {
         const distance = Math.abs(unit.x - x) + Math.abs(unit.y - y);
@@ -301,11 +299,12 @@ export class GameEngine {
           cells[x][y] = true;
           continue;
         }
+        // Catapults additionally target enemy villages/ruins (original
+        // targets fraction-owned type 8 buildings only, never castles or
+        // neutral ruins).
         const tile = this.tiles[y * this.width + x];
         const tileType = this.getTileType(tile);
-        if (tileType !== 7 && tileType !== 9) continue;
-        if (tile === 36) continue;
-        if ((tileType === 7 || tileType === 9) && getBuildingOwner(tile) !== unit.faction + 1) {
+        if (tileType === 8 && getBuildingOwner(tile) > 0 && getBuildingOwner(tile) !== unit.faction + 1) {
           cells[x][y] = true;
           continue;
         }
@@ -317,7 +316,7 @@ export class GameEngine {
 
   getSiegeTargets(unitId: number): Array<{ x: number; y: number }> {
     const unit = this.getUnit(unitId);
-    if (!unit || !this.hasAbility(unit.type, ABILITY.SIEGE)) return [];
+    if (!unit || unit.type !== UNIT_TYPE.CATAPULT) return [];
     const data = this.getUnitData(unit.type);
     const min = data?.minAttackRange ?? 1;
     const max = data?.maxAttackRange ?? 1;
@@ -327,10 +326,9 @@ export class GameEngine {
         const distance = Math.abs(unit.x - x) + Math.abs(unit.y - y);
         if (distance < min || distance > max) continue;
         const tile = this.tiles[y * this.width + x];
-        const tileType = this.getTileType(tile);
-        if (tileType !== 7 && tileType !== 9) continue;
-        if (tile === 36) continue;
-        if (getBuildingOwner(tile) === unit.faction + 1) continue;
+        if (this.getTileType(tile) !== 8) continue;
+        const owner = getBuildingOwner(tile);
+        if (owner <= 0 || owner === unit.faction + 1) continue;
         targets.push({ x, y });
       }
     }
@@ -339,21 +337,25 @@ export class GameEngine {
 
   canSiegeTile(unitId: number, x: number, y: number): boolean {
     const unit = this.getUnit(unitId);
-    if (!unit || !this.hasAbility(unit.type, ABILITY.SIEGE)) return false;
+    if (!unit || unit.type !== UNIT_TYPE.CATAPULT) return false;
     const data = this.getUnitData(unit.type);
     const distance = Math.abs(unit.x - x) + Math.abs(unit.y - y);
     const min = data?.minAttackRange ?? 1;
     const max = data?.maxAttackRange ?? 1;
     if (distance < min || distance > max) return false;
     const tile = this.tiles[y * this.width + x] ?? 0;
-    const tileType = this.getTileType(tile);
-    if (tileType !== 7 && tileType !== 9) return false;
-    if (tile === 36) return false;
-    return getBuildingOwner(tile) !== unit.faction + 1;
+    if (this.getTileType(tile) !== 8) return false;
+    const owner = getBuildingOwner(tile);
+    return owner > 0 && owner !== unit.faction + 1;
   }
 
   getUnitCost(type: number, faction = this.currentFaction): number {
-    if (type === UNIT_TYPE.KING) return 400 + (this.kingDeaths[faction] ?? 0) * 200;
+    // Original: the king's price starts at the data cost (200) and grows by
+    // 200 per death, capped at 1000 (MD.java:4298-4301).
+    if (type === UNIT_TYPE.KING) {
+      const base = this.getUnitData(type)?.cost ?? 200;
+      return Math.min(1000, base + (this.kingDeaths[faction] ?? 0) * 200);
+    }
     return this.getUnitData(type)?.cost ?? 0;
   }
 
@@ -386,12 +388,14 @@ export class GameEngine {
   }
 
   getIncome(faction: number): number {
+    // Original (MD.java:6412-6432): own village (type 8) +30, own castle
+    // (type 9) +50; towns (type 7) and ruins give nothing.
     let income = 0;
     for (const tile of this.tiles) {
       if (getBuildingOwner(tile) !== faction + 1) continue;
       const type = this.getTileType(tile);
       if (type === 9) income += 50;
-      else if (type === 7) income += 30;
+      else if (type === 8) income += 30;
     }
     return income;
   }
@@ -460,10 +464,8 @@ export class GameEngine {
     if (this.status === 'finished') return this.fail('match is finished');
     if (attacker.faction !== this.currentFaction) return this.fail('not this player turn');
     if (attacker.finished) return this.fail('unit already finished');
-    if (attacker.moved && this.hasAbility(attacker.type, ABILITY.NO_MOVE_ATTACK)) return this.fail('cannot attack after moving');
-    if (this.hasAbility(attacker.type, ABILITY.SPECIAL)) return this.fail('unit cannot attack');
+    if (attacker.moved && this.hasAbility(attacker.type, ABILITY.STATIONARY)) return this.fail('cannot attack after moving');
     if (target.faction === attacker.faction) return this.fail('friendly unit');
-    if (this.hasAbility(target.type, ABILITY.SPECIAL)) return this.fail('target cannot be attacked');
     const data = this.getUnitData(attacker.type);
     const distance = Math.abs(attacker.x - target.x) + Math.abs(attacker.y - target.y);
     const min = data?.minAttackRange ?? 1;
@@ -479,11 +481,8 @@ export class GameEngine {
     }
 
     if (this.units.includes(attacker)) {
-      if (this.hasAbility(attacker.type, ABILITY.SON_OF_FOREST)) {
-        this.flee(attacker, events);
-      } else {
-        attacker.finished = true;
-      }
+      attacker.finished = true;
+      this.onUnitFinished(attacker, events);
     }
 
     this.checkVictory(events);
@@ -503,6 +502,7 @@ export class GameEngine {
     this.tiles[index] = 36;
     unit.finished = true;
     events.push({ type: 'razed', x, y, fromTile, toTile: 36 });
+    this.onUnitFinished(unit, events);
     this.checkVictory(events);
     return { ok: true, events };
   }
@@ -537,74 +537,19 @@ export class GameEngine {
     const index = unit.y * this.width + unit.x;
     const tile = this.tiles[index];
     const type = this.getTileType(tile);
+    // Original: castles (type 9) only by the king (bit 4); villages and
+    // ruins (type 8) only by soldiers (bit 3) — the king cannot take villages.
     if (type === 9 && !this.hasAbility(unit.type, ABILITY.KING)) return this.fail('only a king can capture a castle');
-    if (type === 7 && !this.hasAbility(unit.type, ABILITY.CAPTURE_VILLAGE) && !this.hasAbility(unit.type, ABILITY.KING)) return this.fail('unit cannot capture villages');
-    if (type !== 9 && type !== 7) return this.fail('no capturable building here');
+    if (type === 8 && !this.hasAbility(unit.type, ABILITY.CAPTURE_VILLAGE)) return this.fail('unit cannot capture villages');
+    if (type !== 9 && type !== 8) return this.fail('no capturable building here');
     if (getBuildingOwner(tile) === unit.faction + 1) return this.fail('already owned');
 
     const toTile = this.setBuildingOwner(tile, unit.faction);
     this.tiles[index] = toTile;
     unit.finished = true;
     events.push({ type: 'captured', x: unit.x, y: unit.y, fromTile: tile, toTile, faction: unit.faction, unitId: unit.id });
+    this.onUnitFinished(unit, events);
     this.checkVictory(events);
-    return { ok: true, events };
-  }
-
-  repairRuin(unitId: number): EngineResult {
-    const events: GameEvent[] = [];
-    const unit = this.getUnit(unitId);
-    if (!unit) return this.fail('unit not found');
-    if (unit.faction !== this.currentFaction) return this.fail('not this player turn');
-    if (unit.finished) return this.fail('unit already finished');
-    if (!this.hasAbility(unit.type, ABILITY.SKILLED_REPAIR)) return this.fail('unit cannot repair');
-    const index = unit.y * this.width + unit.x;
-    if (this.tiles[index] !== 36) return this.fail('no ruin here');
-    this.tiles[index] = 37;
-    unit.finished = true;
-    events.push({ type: 'buildingRepaired', x: unit.x, y: unit.y, fromTile: 36, toTile: 37, unitId: unit.id });
-    return { ok: true, events };
-  }
-
-  healAlly(unitId: number, targetId?: number): EngineResult {
-    const events: GameEvent[] = [];
-    const unit = this.getUnit(unitId);
-    if (!unit) return this.fail('unit not found');
-    if (unit.faction !== this.currentFaction) return this.fail('not this player turn');
-    if (unit.finished) return this.fail('unit already finished');
-    if (!this.hasAbility(unit.type, ABILITY.HEAL)) return this.fail('unit cannot heal');
-    const ally = targetId !== undefined
-      ? this.getUnit(targetId)
-      : this.units.find((candidate) => candidate.faction === unit.faction && candidate.id !== unit.id && Math.abs(candidate.x - unit.x) + Math.abs(candidate.y - unit.y) === 1 && candidate.hp < candidate.maxHp) ?? null;
-    if (!ally || ally.faction !== unit.faction || ally.id === unit.id) return this.fail('no ally target');
-    if (Math.abs(ally.x - unit.x) + Math.abs(ally.y - unit.y) !== 1) return this.fail('ally not adjacent');
-    if (ally.hp >= ally.maxHp) return this.fail('ally at full health');
-
-    const amount = Math.min(15, ally.maxHp - ally.hp);
-    ally.hp += amount;
-    unit.finished = true;
-    events.push({ type: 'healed', unitId: ally.id, amount, byUnitId: unit.id });
-    return { ok: true, events };
-  }
-
-  repairSelf(unitId: number): EngineResult {
-    const events: GameEvent[] = [];
-    const unit = this.getUnit(unitId);
-    if (!unit) return this.fail('unit not found');
-    if (unit.faction !== this.currentFaction) return this.fail('not this player turn');
-    if (unit.finished) return this.fail('unit already finished');
-    if (unit.hp >= unit.maxHp) return this.fail('unit at full health');
-    const tile = this.tiles[unit.y * this.width + unit.x];
-    const type = this.getTileType(tile);
-    const owner = getBuildingOwner(tile);
-    if ((type !== 7 && type !== 9) || (owner !== unit.faction + 1 && owner !== 0)) return this.fail('not on an owned or neutral building');
-    const cost = 20;
-    if (this.gold[unit.faction] < cost) return this.fail('not enough gold');
-
-    this.gold[unit.faction] -= cost;
-    const amount = Math.min(30, unit.maxHp - unit.hp);
-    unit.hp += amount;
-    unit.finished = true;
-    events.push({ type: 'selfRepaired', unitId: unit.id, amount, cost, gold: this.gold[unit.faction] });
     return { ok: true, events };
   }
 
@@ -614,7 +559,7 @@ export class GameEngine {
     if (!unit) return this.fail('unit not found');
     if (unit.faction !== this.currentFaction) return this.fail('not this player turn');
     if (unit.finished) return this.fail('unit already finished');
-    if (!this.hasAbility(unit.type, ABILITY.SUMMON)) return this.fail('unit cannot raise');
+    if (!this.hasAbility(unit.type, ABILITY.RAISE)) return this.fail('unit cannot raise');
     const grave = this.graves.find((candidate) => Math.abs(candidate.x - unit.x) + Math.abs(candidate.y - unit.y) === 1);
     if (!grave) return this.fail('no adjacent grave');
     if (this.unitAt(grave.x, grave.y)) return this.fail('grave tile occupied');
@@ -627,6 +572,7 @@ export class GameEngine {
     unit.finished = true;
     events.push({ type: 'graveRemoved', x: grave.x, y: grave.y });
     events.push({ type: 'raised', unit: { ...skeleton }, byUnitId: unit.id });
+    this.onUnitFinished(unit, events);
     return { ok: true, events };
   }
 
@@ -637,9 +583,7 @@ export class GameEngine {
     if (unit.faction !== this.currentFaction) return this.fail('not this player turn');
     if (unit.finished) return this.fail('unit already finished');
     unit.finished = true;
-    if (this.hasAbility(unit.type, ABILITY.HOLY)) {
-      this.applyHolyBuffsFrom(unit, events);
-    }
+    this.onUnitFinished(unit, events);
     return { ok: true, events };
   }
 
@@ -647,7 +591,6 @@ export class GameEngine {
     const events: GameEvent[] = [];
     if (this.status === 'finished') return this.fail('match is finished');
     this.autoCaptureBuildings(this.currentFaction, events);
-    this.applyHolyBuffs(this.currentFaction, events);
 
     const decayed = this.graves
       .map((grave) => ({ ...grave, turnsLeft: grave.turnsLeft - 1 }))
@@ -720,8 +663,8 @@ export class GameEngine {
       units: this.units,
       tileset: this.tileset,
       isFlying: this.hasAbility(unit.type, ABILITY.FLYING),
-      isFloating: this.hasAbility(unit.type, ABILITY.FLOATING),
-      isSpecial: this.hasAbility(unit.type, ABILITY.SPECIAL),
+      isFloating: this.hasAbility(unit.type, ABILITY.AMPHIBIAN),
+      isSpecial: unit.type === UNIT_TYPE.CRYSTALL,
       unitAt: (x, y, exceptId) => this.unitAt(x, y, exceptId),
       getTileType: (tile) => this.getTileType(tile),
     };
@@ -730,113 +673,80 @@ export class GameEngine {
   private runUnitDijkstra(unit: EngineUnit) {
     const ctx = this.movementContext(unit);
     const baseRange = this.getUnitData(unit.type)?.moveRange ?? 4;
-    const moveRange = effectiveMoveRange(unit, baseRange, this.units, (type, bit) => this.hasAbility(type, bit));
+    const moveRange = effectiveMoveRange(unit, baseRange);
     return runDijkstra(ctx, unit, moveRange);
   }
 
+  /** Original Unit.canPerformCloseAttack: only adjacent melee (min range 1) counters. */
   private canCounterAttack(defender: EngineUnit, attacker: EngineUnit): boolean {
-    if (this.hasAbility(defender.type, ABILITY.SPECIAL)) return false;
-    if (this.hasAbility(defender.type, ABILITY.FLYING) || this.hasAbility(defender.type, ABILITY.FLOATING)) {
-      return this.inRangeOf(defender, attacker);
-    }
-    if (!this.inRangeOf(defender, attacker)) return false;
-    if (this.hasAbility(defender.type, ABILITY.SIEGE)) return false;
-    const distance = Math.abs(defender.x - attacker.x) + Math.abs(defender.y - attacker.y);
-    if (this.hasAbility(defender.type, ABILITY.ACCURATE) && distance > 1) return false;
-    return true;
-  }
-
-  private inRangeOf(attacker: EngineUnit, target: EngineUnit): boolean {
-    const data = this.getUnitData(attacker.type);
-    const distance = Math.abs(attacker.x - target.x) + Math.abs(attacker.y - target.y);
-    const min = data?.minAttackRange ?? 1;
-    const max = data?.maxAttackRange ?? 1;
-    return distance >= min && distance <= max;
+    const data = this.getUnitData(defender.type);
+    if ((data?.minAttackRange ?? 1) !== 1) return false;
+    return Math.abs(defender.x - attacker.x) + Math.abs(defender.y - attacker.y) === 1;
   }
 
   private tileAt(x: number, y: number): number {
     return this.tiles[y * this.width + x] ?? 0;
   }
 
+  /**
+   * Original combat (Unit.java attackUnit + bonus getters):
+   * offence = random(offenceMin..offenceMax) + rankBonus*2 + bonuses
+   * defence = baseDefence + rankBonus*2 + defenceBonus + terrainDefence
+   * hit = max(0, (offence - defence) * attackerHealth / 100), capped at victim hp.
+   * Experience is awarded per strike: victimQuality * hit.
+   */
   private strike(attacker: EngineUnit, target: EngineUnit, events: GameEvent[]): void {
     const data = this.getUnitData(attacker.type);
     const targetData = this.getUnitData(target.type);
-    const atkLv = getLevelBonus(attacker.level);
-    const defLv = getLevelBonus(target.level);
-    let base = (data ? Math.floor((data.attackMin + data.attackMax) / 2) : 35) + attacker.attackBonus + atkLv.attack;
+    if (!data || !targetData) return;
+    const rankBonus = (attacker.level - 1) * 2;
+    const roll = data.attackMin === data.attackMax
+      ? data.attackMax
+      : data.attackMin + this.rng.int(data.attackMax - data.attackMin + 1);
+    let offence = roll + rankBonus + attacker.attackBonus;
     const targetTile = this.tileAt(target.x, target.y);
+    const attackerTile = this.tileAt(attacker.x, attacker.y);
     const terrainDef = this.getTerrainDefence(targetTile);
-    let targetDef = (targetData?.defence ?? 0) + target.defenceBonus + defLv.defence;
+    let defence = (targetData.defence ?? 0) + (target.level - 1) * 2 + target.defenceBonus + terrainDef;
 
-    if (attacker.poisonTurns > 0) base = Math.max(5, base - 15);
-    if (target.poisonTurns > 0) targetDef = Math.max(0, targetDef - 10);
+    // Poison: -10 offence and -10 defence while active (Unit.updateEffects).
+    if (attacker.poisonTurns > 0) offence -= 10;
+    if (target.poisonTurns > 0) defence -= 10;
 
-    if (this.hasAbility(attacker.type, ABILITY.ACCURATE) && (this.hasAbility(target.type, ABILITY.FLYING) || this.hasAbility(target.type, ABILITY.FLOATING))) {
-      base += 20;
+    // Archer (bit 6) gets +15 against flying (bit 0) victims.
+    if (this.hasAbility(attacker.type, ABILITY.ARCHER_AIM) && this.hasAbility(target.type, ABILITY.FLYING)) {
+      offence += 15;
     }
-
-    if (this.hasAbility(attacker.type, ABILITY.SON_OF_LIGHT) && this.hasAbility(target.type, ABILITY.UNDEAD)) {
-      base += 20;
+    // Wisp (type 4) gets +15 against skeletons (type 10) — hardcoded types.
+    if (attacker.type === UNIT_TYPE.WISP && target.type === UNIT_TYPE.SKELETON) {
+      offence += 15;
     }
-
-    if (this.hasAbility(attacker.type, ABILITY.SON_OF_WATER) && this.getTileType(this.tileAt(attacker.x, attacker.y)) === 5) {
-      base += this.getTileType(targetTile) === 5 ? 5 : 10;
+    // Lizard (bit 1) attacks from water with +10 (Unit.java:197).
+    if (this.hasAbility(attacker.type, ABILITY.AMPHIBIAN) && this.getTileType(attackerTile) === 5) {
+      offence += 10;
     }
-
-    if (this.hasAbility(target.type, ABILITY.SON_OF_MOUNTAIN)) {
-      const defTerrainType = this.getTileType(targetTile);
-      if (defTerrainType === 9 || defTerrainType === 7) {
-        targetDef += 20;
-      } else if (defTerrainType === 8 || defTerrainType === 3) {
-        const bldOwner = getBuildingOwner(targetTile);
-        if (bldOwner === target.faction + 1 || bldOwner === 0) {
-          targetDef += 15;
-        }
-      }
+    // Lizard standing on water defends with +15 (Unit.java:220).
+    if (this.hasAbility(target.type, ABILITY.AMPHIBIAN) && this.getTileType(targetTile) === 5) {
+      defence += 15;
     }
+    // Tile 34 is the original bonus tile: +25 offence attacking from it,
+    // +15 defence standing on it (Unit.java:202/225).
+    if (attackerTile === 34) offence += 25;
+    if (targetTile === 34) defence += 15;
 
-    let attackerWeaken = 0;
-    let targetWeaken = 0;
-    for (const unit of this.units) {
-      if (!this.hasAbility(unit.type, ABILITY.WEAKEN)) continue;
-      if (unit.faction !== attacker.faction && Math.abs(unit.x - attacker.x) + Math.abs(unit.y - attacker.y) <= 1) {
-        attackerWeaken = Math.max(attackerWeaken, 10);
-      }
-      if (unit.faction !== target.faction && Math.abs(unit.x - target.x) + Math.abs(unit.y - target.y) <= 1) {
-        targetWeaken = Math.max(targetWeaken, 10);
-      }
-    }
-    base -= attackerWeaken;
-    targetDef = Math.max(0, targetDef - targetWeaken);
+    let damage = Math.max(0, Math.floor(((offence - defence) * attacker.hp) / 100));
+    if (damage > target.hp) damage = target.hp;
+    target.hp -= damage;
 
-    if (this.tileAt(attacker.x, attacker.y) === 34) base += 25;
+    const poisoned = this.hasAbility(attacker.type, ABILITY.POISONOUS) && this.units.includes(target);
+    if (poisoned) target.poisonTurns = 2;
 
-    const dodged = this.hasAbility(target.type, ABILITY.SON_OF_SKY) && this.rng.chance(0.3);
-    let damage = 0;
-    let poisoned = false;
-    let killed = false;
+    // Experience per strike: victim quality sum * damage dealt.
+    this.addExperience(attacker, target, damage, events);
 
-    if (!dodged) {
-      if (this.hasAbility(target.type, ABILITY.SON_OF_WATER) && this.getTileType(targetTile) === 5) targetDef += 15;
-      if (targetTile === 34) targetDef += 15;
-      damage = Math.max(5, base - targetDef - terrainDef);
-      target.hp -= damage;
-
-      if (this.hasAbility(attacker.type, ABILITY.POISONOUS)) {
-        target.poisonTurns = 2;
-        poisoned = true;
-      }
-
-      if (target.hp <= 0) {
-        killed = true;
-        events.push({ type: 'strike', attackerId: attacker.id, defenderId: target.id, damage, dodged, defenderHp: 0, killed, poisoned });
-        this.killUnit(target, events, attacker.faction);
-        if (!this.hasAbility(target.type, ABILITY.UNDEAD)) this.awardKillExp(attacker, target, events);
-        return;
-      }
-    }
-
-    events.push({ type: 'strike', attackerId: attacker.id, defenderId: target.id, damage, dodged, defenderHp: Math.max(0, target.hp), killed, poisoned });
+    const killed = target.hp <= 0;
+    events.push({ type: 'strike', attackerId: attacker.id, defenderId: target.id, damage, dodged: false, defenderHp: Math.max(0, target.hp), killed, poisoned });
+    if (killed) this.killUnit(target, events, attacker.faction);
   }
 
   private killUnit(unit: EngineUnit, events: GameEvent[], killerFaction?: number): void {
@@ -844,7 +754,7 @@ export class GameEngine {
     this.units = this.units.filter((candidate) => candidate.id !== unit.id);
     events.push({ type: 'unitDied', unit: snapshot });
 
-    if (this.hasAbility(unit.type, ABILITY.KING)) {
+    if (unit.type === UNIT_TYPE.KING) {
       this.kingDeaths[unit.faction] = (this.kingDeaths[unit.faction] ?? 0) + 1;
       if (killerFaction !== undefined && killerFaction !== unit.faction) {
         this.kingKills[killerFaction] = (this.kingKills[killerFaction] ?? 0) + 1;
@@ -853,7 +763,8 @@ export class GameEngine {
       return;
     }
 
-    if (!this.hasAbility(unit.type, ABILITY.UNDEAD)) {
+    // Original: skeletons (10) and crystals (11) leave no grave.
+    if (unit.type !== UNIT_TYPE.SKELETON && unit.type !== UNIT_TYPE.CRYSTALL) {
       this.graves = this.graves.filter((grave) => !(grave.x === unit.x && grave.y === unit.y));
       if (this.graves.length >= this.rules.maxGraves) {
         const removed = this.graves.shift();
@@ -863,75 +774,50 @@ export class GameEngine {
       events.push({ type: 'graveAdded', x: unit.x, y: unit.y, turnsLeft: this.rules.graveTurns });
     }
 
+    // Dying on an owned ruin resets it to a neutral ruin.
     const index = unit.y * this.width + unit.x;
     const tile = this.tiles[index];
-    if (tile !== 36 && this.getTileType(tile) === 8) {
+    if (tile >= 120 && tile < 126) {
       this.tiles[index] = 36;
       events.push({ type: 'razed', x: unit.x, y: unit.y, fromTile: tile, toTile: 36 });
     }
   }
 
-  private awardKillExp(killer: EngineUnit, victim: EngineUnit, events: GameEvent[]): void {
-    if (killer.level >= this.rules.maxUnitLevel) return;
-    if (!this.units.includes(killer)) return;
-    killer.exp += victim.level * 15;
-    let threshold = killer.level * 100;
-    while (killer.exp >= threshold && killer.level < this.rules.maxUnitLevel) {
-      killer.exp -= threshold;
-      killer.level += 1;
-      killer.maxHp += 5;
-      killer.hp = Math.min(killer.hp + 5, killer.maxHp);
-      events.push({ type: 'levelUp', unitId: killer.id, level: killer.level });
-      threshold = killer.level * 100;
+  /** Original rank system: exp += victimQuality * damage; rankup threshold = ownQuality * 100 * 2/3; each rank: +2 offence, +2 defence. */
+  private addExperience(unit: EngineUnit, victim: EngineUnit, damage: number, events: GameEvent[]): void {
+    if (damage <= 0 || !this.units.includes(unit)) return;
+    const victimData = this.getUnitData(victim.type);
+    if (!victimData) return;
+    const victimQuality = victimData.attackMin + victimData.attackMax + victimData.defence;
+    unit.exp += Math.max(1, Math.round((victimQuality * damage) / 100));
+    let threshold = this.nextRankExperience(unit);
+    while (unit.exp >= threshold && unit.level < this.rules.maxUnitLevel) {
+      unit.exp -= threshold;
+      unit.level += 1;
+      events.push({ type: 'levelUp', unitId: unit.id, level: unit.level });
+      threshold = this.nextRankExperience(unit);
     }
   }
 
-  private flee(unit: EngineUnit, events: GameEvent[]): void {
-    const dijkstra = this.runUnitDijkstra(unit);
-    const candidates: Array<{ x: number; y: number }> = [];
-    for (let dx = -4; dx <= 4; dx += 1) {
-      for (let dy = -4; dy <= 4; dy += 1) {
-        const manhattan = Math.abs(dx) + Math.abs(dy);
-        if (manhattan > 4 || manhattan < 1) continue;
-        const fx = unit.x + dx;
-        const fy = unit.y + dy;
-        if (fx < 0 || fy < 0 || fx >= this.width || fy >= this.height) continue;
-        if (!dijkstra.reachable[fx][fy]) continue;
-        if (this.unitAt(fx, fy, unit.id)) continue;
-        candidates.push({ x: fx, y: fy });
-      }
-    }
-    unit.finished = true;
-    unit.moved = true;
-    if (candidates.length === 0) return;
-
-    const target = candidates[this.rng.int(candidates.length)];
-    const from = unit.y * this.width + unit.x;
-    const to = target.y * this.width + target.x;
-    const path = reconstructPath(dijkstra.parent, this.width, from, to);
-    unit.x = target.x;
-    unit.y = target.y;
-    events.push({ type: 'fled', unitId: unit.id, path: path ?? [{ x: from % this.width, y: Math.floor(from / this.width) }, target] });
+  private nextRankExperience(unit: EngineUnit): number {
+    const data = this.getUnitData(unit.type);
+    if (!data) return 100;
+    const quality = data.attackMin + data.attackMax + data.defence;
+    return Math.max(1, Math.round((quality * 100 * 2) / 3));
   }
 
-  private applyHolyBuffsFrom(unit: EngineUnit, events: GameEvent[]): void {
+  /** Original finishMove hook: the wisp (bit 8) blesses allies within manhattan 2 with +10 offence (Unit.java:860-869). */
+  private onUnitFinished(unit: EngineUnit, events: GameEvent[]): void {
+    if (!this.hasAbility(unit.type, ABILITY.HOLY)) return;
     const buffed: number[] = [];
     for (const ally of this.units) {
       if (ally.faction !== unit.faction || ally.id === unit.id) continue;
       if (Math.abs(ally.x - unit.x) + Math.abs(ally.y - unit.y) > 2) continue;
-      ally.attackBonus = Math.max(ally.attackBonus, 15);
-      ally.defenceBonus = Math.max(ally.defenceBonus, 10);
-      ally.buffTurns = Math.max(ally.buffTurns, 2);
+      ally.attackBonus = Math.max(ally.attackBonus, 10);
+      ally.buffTurns = Math.max(ally.buffTurns, 1);
       buffed.push(ally.id);
     }
     if (buffed.length > 0) events.push({ type: 'holyBuffed', unitIds: buffed, byUnitId: unit.id });
-  }
-
-  private applyHolyBuffs(faction: number, events: GameEvent[]): void {
-    for (const unit of [...this.units]) {
-      if (unit.faction !== faction || !this.hasAbility(unit.type, ABILITY.HOLY)) continue;
-      this.applyHolyBuffsFrom(unit, events);
-    }
   }
 
   private autoCaptureBuildings(faction: number, events: GameEvent[]): void {
@@ -940,9 +826,9 @@ export class GameEngine {
       const index = unit.y * this.width + unit.x;
       const tile = this.tiles[index];
       const type = this.getTileType(tile);
-      if (type !== 7 && type !== 9) continue;
       if (type === 9 && !this.hasAbility(unit.type, ABILITY.KING)) continue;
-      if (type === 7 && !this.hasAbility(unit.type, ABILITY.CAPTURE_VILLAGE) && !this.hasAbility(unit.type, ABILITY.KING)) continue;
+      if (type === 8 && !this.hasAbility(unit.type, ABILITY.CAPTURE_VILLAGE)) continue;
+      if (type !== 8 && type !== 9) continue;
       if (getBuildingOwner(tile) === faction + 1) continue;
       const toTile = this.setBuildingOwner(tile, faction);
       this.tiles[index] = toTile;
@@ -964,14 +850,14 @@ export class GameEngine {
   }
 
   private applyTurnStartStatuses(faction: number, events: GameEvent[]): void {
+    // Original: poison deals no health damage — it only weakens (-10/-10,
+    // applied in strike) and expires; the holy buff (+10 offence) expires at
+    // the unit's own next turn start.
     for (const unit of [...this.units]) {
       if (unit.faction !== faction) continue;
       if (unit.poisonTurns > 0) {
-        unit.hp -= 10;
         unit.poisonTurns -= 1;
-        const died = unit.hp <= 0;
-        events.push({ type: 'poisonTicked', unitId: unit.id, damage: 10, died });
-        if (died) this.killUnit(unit, events);
+        events.push({ type: 'poisonTicked', unitId: unit.id, damage: 0, died: false });
       }
       if (unit.buffTurns > 0) {
         unit.buffTurns -= 1;
@@ -984,15 +870,18 @@ export class GameEngine {
   }
 
   private healUnitsOnBuildings(faction: number, events: GameEvent[]): void {
+    // Original (MD.java:4098-4118): +20 per turn on towns (type 7, anyone's)
+    // and on own villages/castles.
     for (const unit of this.units) {
       if (unit.faction !== faction || unit.hp >= unit.maxHp) continue;
       const tile = this.tileAt(unit.x, unit.y);
       const type = this.getTileType(tile);
-      if (type === 9 && getBuildingOwner(tile) !== faction + 1) continue;
-      if (type !== 7 && type !== 9) continue;
-      const amount = Math.min(20, unit.maxHp - unit.hp);
-      unit.hp += amount;
-      events.push({ type: 'healedOnBuilding', unitId: unit.id, amount });
+      const own = getBuildingOwner(tile) === faction + 1;
+      if (type === 7 || ((type === 8 || type === 9) && own)) {
+        const amount = Math.min(20, unit.maxHp - unit.hp);
+        unit.hp += amount;
+        events.push({ type: 'healedOnBuilding', unitId: unit.id, amount });
+      }
     }
   }
 

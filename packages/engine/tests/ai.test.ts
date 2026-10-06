@@ -18,9 +18,6 @@ function applySteps(engine: GameEngine, steps: AiStep[]): void {
         case 'wait':
           engine.waitUnit(intent.unitId!);
           break;
-        case 'healAlly':
-          engine.healAlly(intent.unitId!, intent.targetId);
-          break;
         case 'raiseSkeleton':
           engine.raiseSkeleton(intent.unitId!);
           break;
@@ -113,7 +110,9 @@ describe('AI', () => {
     while (engine.status === 'running' && rounds < 200) {
       const steps = planAiTurn(engine, engine.currentFaction, rng);
       applySteps(engine, steps);
-      expect(engine.endTurn().ok).toBe(true);
+      // the match may finish mid-turn (last king killed): endTurn then reports failure
+      const ended = engine.endTurn();
+      expect(ended.ok || engine.status === 'finished').toBe(true);
       rounds += 1;
     }
     expect(engine.status).toBe('finished');

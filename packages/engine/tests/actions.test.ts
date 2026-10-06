@@ -52,21 +52,24 @@ describe('actions', () => {
     expect(engine.buyUnit(T.SOLDIER, 5, 5).ok).toBe(false); // cap reached
   });
 
-  it('king rebuy costs 400 + 200 per death', () => {
+  it('king rebuy: data price + 200 per death, capped at 1000 (original MD.java:4298)', () => {
     const engine = makeEngine(makeMap(11, 11, {
       tiles: [[5, 5, castleOf(0)]],
       units: [{ type: T.KING, faction: 0, x: 5, y: 5 }],
-    }), { money: 1000 });
+    }), { money: 2000 });
     const king = engine.units.find((unit) => unit.type === T.KING)!;
     engine.units.splice(engine.units.indexOf(king), 1);
     engine.kingDeaths[0] = 1;
-    expect(engine.getUnitCost(T.KING, 0)).toBe(600);
+    expect(engine.getUnitCost(T.KING, 0)).toBe(400); // 200 + 200
     const result = engine.buyUnit(T.KING, 5, 5);
     expect(result.ok).toBe(true);
-    expect(engine.gold[0]).toBe(400);
+    expect(engine.gold[0]).toBe(1600);
+    engine.units.splice(engine.units.findIndex((unit) => unit.type === T.KING), 1);
+    engine.kingDeaths[0] = 5;
+    expect(engine.getUnitCost(T.KING, 0)).toBe(1000); // 200 + 5*200 capped at 1000
   });
 
-  it('capture: king takes castles and villages, soldier only villages', () => {
+  it('capture: king takes castles, soldier takes villages', () => {
     const engine = makeEngine(makeMap(11, 11, {
       tiles: [
         [2, 2, TILE.CASTLE_NEUTRAL],
@@ -87,6 +90,19 @@ describe('actions', () => {
 
     expect(engine.capture(soldier.id).ok).toBe(true);
     expect(engine.tiles[2 * 11 + 6]).toBe(villageOf(0));
+
+    // the jar king carries bits 2,3,4 — he may capture villages too;
+    // units without bit 3 (archer, golem, ...) may not
+    const engine2 = makeEngine(makeMap(11, 11, {
+      tiles: [[3, 3, TILE.VILLAGE_NEUTRAL]],
+      units: [
+        { type: T.ARCHER, faction: 0, x: 3, y: 3 },
+        { type: T.SOLDIER, faction: 1, x: 9, y: 9 },
+      ],
+    }));
+    const archer = engine2.units[0];
+    expect(engine2.capture(archer.id).ok).toBe(false);
+    expect(engine2.tiles[3 * 11 + 3]).toBe(TILE.VILLAGE_NEUTRAL);
   });
 
   it('capture: soldier cannot take a castle', () => {
@@ -97,6 +113,21 @@ describe('actions', () => {
     const soldier = engine.units[0];
     expect(engine.capture(soldier.id).ok).toBe(false);
     expect(engine.tiles[2 * 11 + 2]).toBe(TILE.CASTLE_NEUTRAL);
+  });
+
+  it('capture: soldier restores a neutral ruin into an owned village', () => {
+    const engine = makeEngine(makeMap(11, 11, {
+      tiles: [[5, 5, 36]],
+      units: [
+        { type: T.SOLDIER, faction: 0, x: 5, y: 5 },
+        { type: T.SOLDIER, faction: 1, x: 9, y: 9 },
+      ],
+    }));
+    const soldier = engine.units.find((unit) => unit.x === 5 && unit.y === 5)!;
+    const result = engine.capture(soldier.id);
+    expect(result.ok).toBe(true);
+    expect(engine.tiles[5 * 11 + 5]).toBe(villageOf(0));
+    expect(soldier.finished).toBe(true);
   });
 
   it('auto-capture at end of turn for units standing on capturable buildings', () => {
@@ -128,16 +159,17 @@ describe('actions', () => {
     expect(engine.canSiegeTile(catapult.id, 8, 5)).toBe(false); // neutral ruins are not siege targets
   });
 
-  it('siege: cannot target own buildings', () => {
+  it('siege: cannot target own buildings or castles', () => {
     const engine = makeEngine(makeMap(13, 13, {
-      tiles: [[8, 5, villageOf(0)]],
+      tiles: [[8, 5, villageOf(0)], [5, 8, castleOf(1)]],
       units: [
         { type: T.CATAPULT, faction: 0, x: 5, y: 5 },
         { type: T.KING, faction: 1, x: 1, y: 1 },
       ],
     }));
     const catapult = engine.units.find((unit) => unit.type === T.CATAPULT)!;
-    expect(engine.siege(catapult.id, 8, 5).ok).toBe(false);
+    expect(engine.siege(catapult.id, 8, 5).ok).toBe(false);       // own village
+    expect(engine.canSiegeTile(catapult.id, 5, 8)).toBe(false);   // castles are never siegeable
   });
 
   it('raise: wizard summons a finished skeleton from an adjacent grave', () => {
@@ -160,68 +192,7 @@ describe('actions', () => {
     expect(engine.countUnits(0)).toBe(1); // skeleton not counted toward cap
   });
 
-  it('repairRuin: skilled units restore a neutral ruin to a village', () => {
-    const engine = makeEngine(makeMap(11, 11, {
-      tiles: [[5, 5, 36]],
-      units: [
-        { type: T.SOLDIER, faction: 0, x: 5, y: 5 },
-        { type: T.SOLDIER, faction: 1, x: 9, y: 9 },
-      ],
-    }));
-    const soldier = engine.units.find((unit) => unit.x === 5 && unit.y === 5)!;
-    const result = engine.repairRuin(soldier.id);
-    expect(result.ok).toBe(true);
-    expect(engine.tiles[5 * 11 + 5]).toBe(37);
-    expect(soldier.finished).toBe(true);
-  });
-
-  it('repairRuin: archer lacks the skill', () => {
-    const engine = makeEngine(makeMap(11, 11, {
-      tiles: [[5, 5, 36]],
-      units: [
-        { type: T.ARCHER, faction: 0, x: 5, y: 5 },
-        { type: T.SOLDIER, faction: 1, x: 9, y: 9 },
-      ],
-    }));
-    const archer = engine.units.find((unit) => unit.x === 5 && unit.y === 5)!;
-    expect(engine.repairRuin(archer.id).ok).toBe(false);
-  });
-
-  it('healAlly: wizard heals an adjacent wounded ally for 15 and finishes', () => {
-    const engine = makeEngine(makeMap(11, 11, {
-      units: [
-        { type: T.WIZARD, faction: 0, x: 5, y: 5 },
-        { type: T.SOLDIER, faction: 0, x: 6, y: 5 },
-        { type: T.SOLDIER, faction: 1, x: 9, y: 9 },
-      ],
-    }));
-    const wizard = engine.units.find((unit) => unit.type === T.WIZARD)!;
-    const ally = engine.units.find((unit) => unit.type === T.SOLDIER && unit.faction === 0)!;
-    ally.hp = 60;
-    const result = engine.healAlly(wizard.id, ally.id);
-    expect(result.ok).toBe(true);
-    expect(ally.hp).toBe(75);
-    expect(wizard.finished).toBe(true);
-  });
-
-  it('repairSelf: 20 gold for +30 hp on an owned building', () => {
-    const engine = makeEngine(makeMap(11, 11, {
-      tiles: [[5, 5, castleOf(0)]],
-      units: [
-        { type: T.SOLDIER, faction: 0, x: 5, y: 5 },
-        { type: T.SOLDIER, faction: 1, x: 9, y: 9 },
-      ],
-    }), { money: 100 });
-    const soldier = engine.units.find((unit) => unit.x === 5 && unit.y === 5)!;
-    soldier.hp = 40;
-    const result = engine.repairSelf(soldier.id);
-    expect(result.ok).toBe(true);
-    expect(soldier.hp).toBe(70);
-    expect(engine.gold[0]).toBe(80);
-    expect(soldier.finished).toBe(true);
-  });
-
-  it('wait: wisp buffs nearby allies when waiting', () => {
+  it('wait: wisp blesses nearby allies with +10 attack (original bit 8 aura)', () => {
     const engine = makeEngine(makeMap(11, 11, {
       units: [
         { type: T.WISP, faction: 0, x: 5, y: 5 },
@@ -234,11 +205,12 @@ describe('actions', () => {
     const result = engine.waitUnit(wisp.id);
     expect(result.ok).toBe(true);
     expect(result.events.some((event) => event.type === 'holyBuffed')).toBe(true);
-    expect(ally.attackBonus).toBe(15);
+    expect(ally.attackBonus).toBe(10);
+    expect(ally.defenceBonus).toBe(0);
     expect(wisp.finished).toBe(true);
   });
 
-  it('flee: spider flees after attacking', () => {
+  it('spider does not flee after attacking (no such mechanic in the original)', () => {
     const engine = makeEngine(makeMap(15, 15, {
       units: [
         { type: T.SPIDER, faction: 0, x: 5, y: 5 },
@@ -249,10 +221,10 @@ describe('actions', () => {
     const origin = { x: spider.x, y: spider.y };
     const result = engine.attack(spider.id, engine.units.find((unit) => unit.type === T.SOLDIER)!.id);
     expect(result.ok).toBe(true);
-    expect(result.events.some((event) => event.type === 'fled')).toBe(true);
+    expect(result.events.some((event) => event.type === 'fled')).toBe(false);
     expect(spider.finished).toBe(true);
-    const moved = spider.x !== origin.x || spider.y !== origin.y;
-    expect(moved).toBe(true);
+    expect(spider.x).toBe(origin.x);
+    expect(spider.y).toBe(origin.y);
   });
 
   it('dying on an owned ruin resets it to a neutral ruin', () => {
@@ -267,7 +239,6 @@ describe('actions', () => {
     const soldier = engine.units.find((unit) => unit.type === T.SOLDIER)!;
     soldier.hp = 10;
     const result = engine.attack(king.id, soldier.id);
-    // king 60 atk vs soldier def 5 + ruin terrain 15 = 40 dmg: kill on the ruin tile
     expect(result.events.some((event) => event.type === 'razed')).toBe(true);
     expect(engine.tiles[5 * 11 + 6]).toBe(36);
   });
