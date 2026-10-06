@@ -45,8 +45,8 @@ export default function OnlineScreen() {
   const initOnlineSetup = useGameStore((state) => state.initOnlineSetup);
 
   // the worker bundles s0..s11 only (s12 = Move Lab test map) and accepts inline
-  // payloads for public cloud maps
-  const onlineMaps = mapList.filter((map) => map.id !== 's12');
+  // payloads for public cloud maps; the admin can hide bundled maps site-wide
+  const onlineMaps = mapList.filter((map) => map.id !== 's12' && !siteSettings.hiddenOfficialMaps.includes(map.id));
   const publicCloudMaps = cloudMaps.filter((entry) => entry.map && (entry.visibility === 'public' || entry.visibility === 'official'));
 
   const [lobbies, setLobbies] = useState<LobbyEntry[]>([]);

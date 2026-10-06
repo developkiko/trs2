@@ -150,19 +150,29 @@ function AdminCloudCard({ row, ru, lang, serverAuth, onVisibility, onDelete, onE
   );
 }
 
-/** Bundled-map card: thumbnail + open in the editor (admin paints, saves to his own copies/cloud). */
-function AdminBuiltinCard({ map, ru, onEdit }: { map: SkirmishMap; ru: boolean; onEdit: (map: SkirmishMap) => void }) {
+/** Bundled-map card: thumbnail + hide/show (picker visibility) + open in the editor. */
+function AdminBuiltinCard({ map, ru, hidden, onToggle, onEdit }: {
+  map: SkirmishMap;
+  ru: boolean;
+  hidden: boolean;
+  onToggle: (map: SkirmishMap) => void;
+  onEdit: (map: SkirmishMap) => void;
+}) {
   return (
-    <div className="adminMapCard builtin">
+    <div className={`adminMapCard builtin${hidden ? ' hiddenMap' : ''}`}>
       <div className="adminMapThumbBox">
         <AdminMapThumb map={map} />
       </div>
       <div className="adminMapMeta">
         <span className="adminMapName" title={map.name}>{map.name}</span>
         <span className="dim">{map.width}×{map.height} · {ru ? 'встроена' : 'bundled'}</span>
+        {hidden && <span className="visChip vis-private">{ru ? 'скрыта из выбора' : 'hidden from pickers'}</span>}
       </div>
       <div className="adminMapActions">
         <button className="segBtn" title={ru ? 'Открыть в редакторе' : 'Open in the editor'} onClick={() => onEdit(map)}>{ru ? 'в редактор' : 'edit'}</button>
+        <button className="segBtn" title={ru ? 'Убрать из выбора карт в игре (файл карты остаётся в игре)' : 'Remove from the in-game pickers (the map file stays)'} onClick={() => onToggle(map)}>
+          {hidden ? (ru ? 'вернуть' : 'show') : (ru ? 'скрыть' : 'hide')}
+        </button>
       </div>
     </div>
   );
@@ -176,6 +186,7 @@ export default function AdminScreen() {
   const mapList = useGameStore((state) => state.mapList);
   const campaignList = useGameStore((state) => state.campaignList);
   const builtinMaps = useMemo(() => [...mapList, ...campaignList], [mapList, campaignList]);
+  const hiddenOfficialMaps = useGameStore((state) => state.siteSettings.hiddenOfficialMaps);
 
   const [tab, setTab] = useState<Tab>('overview');
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -221,6 +232,7 @@ export default function AdminScreen() {
       if (which === 'maps') {
         const response = await fetchOr('/api/admin/maps?data=1');
         if (response?.ok) setMaps((await response.json()).maps ?? []);
+        void useGameStore.getState().refreshSiteSettings(); // keep the hidden-builtin flags fresh
       }
       if (which === 'matches') {
         const response = await fetchOr('/api/admin/matches');
@@ -388,6 +400,9 @@ export default function AdminScreen() {
     if (response.ok) {
       flash(lang === 'ru' ? 'Готово' : 'Done');
       await load('maps');
+    } else {
+      const payload = await response.json().catch(() => ({}));
+      flash(`✗ ${payload?.error ?? response.status}`);
     }
   };
 
@@ -397,6 +412,9 @@ export default function AdminScreen() {
     if (response.ok) {
       flash(lang === 'ru' ? 'Удалено' : 'Deleted');
       await load('maps');
+    } else {
+      const payload = await response.json().catch(() => ({}));
+      flash(`✗ ${payload?.error ?? response.status}`);
     }
   };
 
@@ -409,6 +427,18 @@ export default function AdminScreen() {
   const editBuiltinMap = (map: SkirmishMap) => {
     useEditorStore.getState().openOfficial(map);
     setScreen('editor');
+  };
+
+  const toggleBuiltinMap = async (map: SkirmishMap) => {
+    const ok = await useGameStore.getState().toggleOfficialMapHidden(map.id);
+    if (ok) {
+      const nowHidden = useGameStore.getState().siteSettings.hiddenOfficialMaps.includes(map.id);
+      flash(lang === 'ru'
+        ? (nowHidden ? `«${map.name}» скрыта из выбора` : `«${map.name}» снова видна`)
+        : (nowHidden ? `"${map.name}" hidden` : `"${map.name}" visible again`));
+    } else {
+      flash(`✗ ${lang === 'ru' ? 'не удалось сохранить (нужен вход админом)' : 'failed to save (admin sign-in required)'}`);
+    }
   };
 
   const resetAvatar = async (row: AdminUser) => {
@@ -629,6 +659,7 @@ export default function AdminScreen() {
               />
             </div>
 
+            <h2 className="adminSubTitle">{ru ? 'Карты игроков (облачные)' : 'Player maps (cloud)'}</h2>
             {maps.length > 0 && (
               <div className="adminMapGrid">
                 {maps
@@ -656,11 +687,18 @@ export default function AdminScreen() {
               <div className="dim">{ru ? 'Облачных карт пока нет — игроки ещё не сохраняли карты из редактора' : 'No cloud maps yet — nobody has saved a map from the editor'}</div>
             )}
 
-            <h2 className="adminSubTitle">{ru ? 'Встроенные карты (репозиторий)' : 'Bundled maps (repository)'}</h2>
+            <h2 className="adminSubTitle">{ru ? 'Встроенные карты (репозиторий) — можно скрыть из выбора или открыть в редакторе' : 'Bundled maps (repository) — hide from pickers or open in the editor'}</h2>
             <div className="adminMapGrid">
               {builtinMaps.length > 0
                 ? builtinMaps.map((map) => (
-                  <AdminBuiltinCard key={map.id} map={map} ru={ru} onEdit={editBuiltinMap} />
+                  <AdminBuiltinCard
+                    key={map.id}
+                    map={map}
+                    ru={ru}
+                    hidden={hiddenOfficialMaps.includes(map.id)}
+                    onToggle={(target) => void toggleBuiltinMap(target)}
+                    onEdit={editBuiltinMap}
+                  />
                 ))
                 : <span className="dim">{ru ? `Загрузка ассетов… (${SKIRMISH_NAMES.length + CAMPAIGN_NAMES.length} шт.)` : `Loading assets… (${SKIRMISH_NAMES.length + CAMPAIGN_NAMES.length} total)`}</span>}
             </div>

@@ -46,12 +46,14 @@ export async function PUT(request: Request) {
       setSiteSetting('lobbyLimits', clean.lobbyLimits),
       setSiteSetting('registrationOpen', clean.registrationOpen),
       setSiteSetting('motd', clean.motd),
+      setSiteSetting('hiddenOfficialMaps', clean.hiddenOfficialMaps),
     ]);
     await recordAdminAction(guard, 'site.settings', 'site', {
       lobbyDefaults: clean.lobbyDefaults,
       lobbyLimits: clean.lobbyLimits,
       registrationOpen: clean.registrationOpen,
       motd: clean.motd,
+      hiddenOfficialMaps: clean.hiddenOfficialMaps,
     });
     return NextResponse.json({ ok: true, settings: clean });
   }

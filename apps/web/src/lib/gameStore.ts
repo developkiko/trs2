@@ -153,6 +153,7 @@ interface GameStoreState {
   init(): Promise<void>;
   refreshSiteSettings(): Promise<void>;
   initOnlineSetup(): void;
+  toggleOfficialMapHidden(mapId: string): Promise<boolean>;
   setScreen(screen: Screen): void;
   setLang(lang: Lang): void;
   login(username: string, password: string): boolean;
@@ -1381,6 +1382,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       if (data) set({ siteSettings: sanitizeSiteSettings(data) });
     } catch {
       // keep the defaults on network errors
+    }
+  },
+
+  /** Hide/show a bundled (official) map in the setup & online pickers. Admin-only, saves instantly. */
+  async toggleOfficialMapHidden(mapId) {
+    const current = get().siteSettings.hiddenOfficialMaps;
+    const hidden = current.includes(mapId) ? current.filter((id) => id !== mapId) : [...current, mapId];
+    try {
+      const response = await fetch('/api/admin/site-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: { ...get().siteSettings, hiddenOfficialMaps: hidden } }),
+      });
+      if (!response.ok) return false;
+      const payload = await response.json().catch(() => null);
+      if (payload?.settings) set({ siteSettings: sanitizeSiteSettings(payload.settings) });
+      return true;
+    } catch {
+      return false;
     }
   },
 

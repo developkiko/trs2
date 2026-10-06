@@ -48,11 +48,12 @@ export async function setSiteSetting(key: string, value: unknown): Promise<void>
 
 /** The full public site settings (lobby defaults/limits, registration, motd). */
 export async function getSiteSettings(): Promise<SiteSettings> {
-  const [lobbyDefaults, lobbyLimits, registrationOpen, motd] = await Promise.all([
+  const [lobbyDefaults, lobbyLimits, registrationOpen, motd, hiddenOfficialMaps] = await Promise.all([
     getSiteSetting('lobbyDefaults', DEFAULT_SITE_SETTINGS.lobbyDefaults),
     getSiteSetting('lobbyLimits', DEFAULT_SITE_SETTINGS.lobbyLimits),
     getSiteSetting('registrationOpen', DEFAULT_SITE_SETTINGS.registrationOpen),
     getSiteSetting('motd', DEFAULT_SITE_SETTINGS.motd),
+    getSiteSetting('hiddenOfficialMaps', DEFAULT_SITE_SETTINGS.hiddenOfficialMaps),
   ]);
-  return sanitizeSiteSettings({ lobbyDefaults, lobbyLimits, registrationOpen, motd });
+  return sanitizeSiteSettings({ lobbyDefaults, lobbyLimits, registrationOpen, motd, hiddenOfficialMaps });
 }

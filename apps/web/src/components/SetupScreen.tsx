@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CanvasRenderer } from '@trs/renderer';
 import type { AssetManager } from '@trs/renderer';
-import { TILE_SIZE } from '@trs/shared';
+import { TILE_SIZE, type SkirmishMap } from '@trs/shared';
 import { ALL_FACTION_NAMES, mainTileToMiniIdx } from '@trs/shared';
 import { tr, useGameStore, type SetupSlot, type VictoryMode } from '@/lib/gameStore';
 import { IconStar, IconCancel } from './icons';
@@ -146,7 +146,10 @@ export default function SetupScreen() {
   if (!setup) return null;
   const ru = lang === 'ru';
   const adminMaps = cloudMaps.filter((entry) => entry.map && (entry.visibility === 'official' || entry.visibility === 'public'));
-  const allMaps = [...mapList, ...campaignList, ...adminMaps.map((entry) => entry.map as NonNullable<typeof entry.map>), ...userMaps];
+  // the admin can hide bundled maps from the pickers (site settings)
+  const hidden = siteSettings.hiddenOfficialMaps;
+  const visibleOfficial = (maps: SkirmishMap[]) => maps.filter((map) => !hidden.includes(map.id));
+  const allMaps = [...visibleOfficial(mapList), ...visibleOfficial(campaignList), ...adminMaps.map((entry) => entry.map as NonNullable<typeof entry.map>), ...userMaps];
   const activeSlots = setup.slots.filter((slot) => slot.controller !== 'closed');
   const teamsValid = new Set(activeSlots.map((slot) => slot.team)).size >= 2;
 

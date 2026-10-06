@@ -28,6 +28,8 @@ export interface SiteSettings {
   registrationOpen: boolean;
   /** Announcement shown in the main menu; empty = hidden. */
   motd: string;
+  /** Bundled (official) map ids hidden from the setup/online pickers. */
+  hiddenOfficialMaps: string[];
 }
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -35,6 +37,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   lobbyLimits: { moneyMin: 100, moneyMax: 200000, maxUnitsMin: 5, maxUnitsMax: 200 },
   registrationOpen: true,
   motd: '',
+  hiddenOfficialMaps: [],
 };
 
 const VICTORY_MODES: SiteVictoryMode[] = ['default', 'kings', 'castles', 'both'];
@@ -80,5 +83,8 @@ export function sanitizeSiteSettings(input: unknown): SiteSettings {
     lobbyLimits,
     registrationOpen: typeof raw.registrationOpen === 'boolean' ? raw.registrationOpen : DEFAULT_SITE_SETTINGS.registrationOpen,
     motd: typeof raw.motd === 'string' ? raw.motd.slice(0, 200) : DEFAULT_SITE_SETTINGS.motd,
+    hiddenOfficialMaps: Array.isArray(raw.hiddenOfficialMaps)
+      ? [...new Set(raw.hiddenOfficialMaps.filter((id): id is string => typeof id === 'string' && id.length <= 8))].slice(0, 64)
+      : DEFAULT_SITE_SETTINGS.hiddenOfficialMaps,
   };
 }
