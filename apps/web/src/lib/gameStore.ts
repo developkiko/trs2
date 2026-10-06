@@ -1451,17 +1451,30 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!mover || !mover.moved || mover.finished) return false;
     if (online?.status === 'running') {
       get().sendIntent('cancelMove', { unitId: selectedUnitId });
-    } else {
-      const result = engine.cancelMove(selectedUnitId);
-      if (!result.ok) return false;
-      const { viewUnits } = get();
-      const view = viewUnits.find((unit) => unit.id === selectedUnitId);
-      if (view) {
-        view.x = mover.x;
-        view.y = mover.y;
-        view.moving = false;
-        view.movePath = [];
-      }
+      // online: the fresh state arrives with the server snapshot; drop local UI state
+      set({ pathPreview: null, lockedUnitId: null, attackMode: false, version: get().version + 1 });
+      return true;
+    }
+    const result = engine.cancelMove(selectedUnitId);
+    if (!result.ok) return false;
+    const { viewUnits } = get();
+    const view = viewUnits.find((unit) => unit.id === selectedUnitId);
+    if (view) {
+      view.x = mover.x;
+      view.y = mover.y;
+      // the renderer draws units at pixelX/pixelY (they are only marched
+      // along movePath during the walk animation), so the cancelled unit
+      // must be teleported back in pixels as well — otherwise the sprite
+      // stays at the cancelled destination while the engine moved it home
+      view.pixelX = mover.x * TILE_SIZE;
+      view.pixelY = mover.y * TILE_SIZE;
+      view.startX = mover.x;
+      view.startY = mover.y;
+      view.startPixelX = mover.x * TILE_SIZE;
+      view.startPixelY = mover.y * TILE_SIZE;
+      view.moving = false;
+      view.movePath = [];
+      view.moveTargetIndex = 0;
     }
     // unlock the unit and rebuild its move grid from the restored position
     set({ pathPreview: null, lockedUnitId: null, attackMode: false, version: get().version + 1 });
