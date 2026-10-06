@@ -76,6 +76,13 @@ node apps/web/scripts/gen-movelab.cjs   # + прогнать packages/engine tes
   в `apps/realtime/src/data.ts`, кап 16 КБ). Публичные/официальные облачные карты выбираются в онлайне,
   приватные — нет. Админ правит ЛЮБЫЕ облачные карты из вкладки «Карты» (кнопка «правка» → редактор,
   сохранение обновляет ту же строку; аудит `map.update`). Превью карт — общий `lib/mapPreview.ts`.
+- **Настройки сайта (2026-10-06)**: key-value `site_settings` (ключи `lobbyDefaults`, `lobbyLimits`,
+  `registrationOpen`, `motd`, `telegramAuth`). Санитайзер/дефолты — `packages/shared/src/siteSettings.ts`
+  (единый источник для API и клиента). Публично: `GET /api/settings`. Лобби-дефолты/лимиты сидируются в
+  форму онлайна и хотсит-сетап (`openSetup`/`initOnlineSetup`); лимиты — только UI-границы, жёсткие
+  потолки воркера (money ≤200000, units ≤200, timer ≤600s) неизменны. Гейт регистрации — в
+  `/api/auth/register` (403 `registration-closed`). Не путать: `settings` в сторе — это ЛИЧНЫЕ настройки
+  игрока (звук и т.п.), сайт-wide — `siteSettings`.
 - **Vercel SSO-защита отключена** (публичная игра) — не включать обратно.
 - **PWA service worker** (serwist) прекэширует всё: после странных состояний юзера лечится жёстким
   Ctrl+Shift+R. В `/public` не должно быть битых ссылок из manifest (прекэш падает на 404).
