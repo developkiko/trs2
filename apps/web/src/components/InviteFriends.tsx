@@ -22,13 +22,18 @@ export default function InviteFriendsButton({ seatedCount }: { seatedCount: numb
 
   const freeSlots = Math.max(0, 2 - seatedCount);
   const matchId = online?.matchId ?? '';
-  const lobbyName = online?.config.mapId ? useGameStore.getState().online?.config.mapName ?? 'Lobby' : 'Lobby';
 
   useEffect(() => {
     if (!open) return;
     fetch('/api/friends')
       .then((response) => (response.ok ? response.json() : { friends: [] }))
-      .then((payload) => setFriends((payload?.friends ?? []).map((f: { user: FriendEntry }) => f.user)))
+      // accepted friends come FLAT ({id, username, displayName, avatar}); only
+      // incoming/outgoing requests nest the person under `user`
+      .then((payload) => setFriends((payload?.friends ?? []).map((f: { id?: string; username?: string; displayName?: string | null; avatar?: string | null }) => ({
+        id: f?.id ?? '',
+        username: f?.displayName || f?.username || '?',
+        avatar: f?.avatar ?? null,
+      })).filter((f: FriendEntry) => f.id && f.username !== '?')))
       .catch(() => setFriends([]));
   }, [open]);
 
@@ -88,8 +93,7 @@ export default function InviteFriendsButton({ seatedCount }: { seatedCount: numb
                     }}
                   />
                 </label>
-              ))}
-            </div>
+              ))}            </div>
             {note && <div className="savedNote">{note}</div>}
             <div className="modalControls">
               <button className="menuButton" disabled={busy || picked.length === 0} onClick={() => void send()}>
