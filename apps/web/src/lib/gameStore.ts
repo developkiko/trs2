@@ -892,7 +892,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (typeof window !== 'undefined' && window.location.hostname === 'localhost') {
       return 'http://localhost:8787';
     }
-    return 'https://the-real-skirmish-realtime.the-real-skirmish.workers.dev';
+    return 'https://the-real-skirmish-realtime.develop-kiko.workers.dev';
   },
 
   async createOnlineLobby(opts) {
