@@ -365,6 +365,14 @@ export default function GameScreen() {
     return () => clearTimeout(timer);
   }, [turnFlash]);
 
+  const intentError = useGameStore((state) => state.intentError);
+  const intentErrorAt = useGameStore((state) => state.intentErrorAt);
+  useEffect(() => {
+    if (!intentError) return;
+    const timer = setTimeout(() => useGameStore.setState({ intentError: null }), 1800);
+    return () => clearTimeout(timer);
+  }, [intentError, intentErrorAt]);
+
   void version;
   void selectedUnitId;
   void pathPreview;
@@ -391,6 +399,21 @@ export default function GameScreen() {
       {turnFlash && (
         <div className="turnFlash" key={turnFlash.id} style={{ ['--flash-color' as string]: `rgb(var(--fc-${['blue', 'red', 'green', 'black', 'yellow', 'violet'][turnFlash.faction]}))` }}>
           {useGameStore.getState().lang === 'ru' ? 'Ход' : 'Turn'} «{turnFlash.label}»
+        </div>
+      )}
+      {intentError && (
+        <div className="intentErrorToast" key={intentErrorAt}>
+          {(() => {
+            const ru = useGameStore.getState().lang === 'ru';
+            const reason: Record<string, string> = {
+              'intent:not-your-turn': ru ? 'Сейчас не твой ход' : 'Not your turn',
+              'intent:moved': ru ? 'Юнит уже ходил' : 'Unit already moved',
+              'intent:finished': ru ? 'Юнит завершил ход' : 'Unit finished',
+              'intent:busy-tile': ru ? 'Клетка занята' : 'Tile is busy',
+              'intent:invalid-target': ru ? 'Недопустимая цель' : 'Invalid target',
+            };
+            return reason[intentError] ?? (ru ? 'Действие отклонено' : 'Action rejected');
+          })()}
         </div>
       )}
       <VictoryOverlay />

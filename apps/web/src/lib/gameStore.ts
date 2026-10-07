@@ -181,6 +181,8 @@ interface GameStoreState {
   matchStats: MatchStats;
   restorePrompt: boolean;
   restorePayload: RestorePayload | null;
+  intentError: string | null;
+  intentErrorAt: number;
   fps: number;
   gameStartedAt: number;
 
@@ -633,6 +635,10 @@ function handleServerMessage(message: Record<string, unknown>): void {  const st
 
   if (type === 'error') {
     const code = String(message.code ?? '');
+    // intent rejections (not-your-turn, moved, busy...) must be visible in battle
+    if (code.startsWith('intent:') || code === 'not-your-turn') {
+      useGameStore.setState({ intentError: code, intentErrorAt: Date.now() });
+    }
     const current = useGameStore.getState().online;
     if (current) useGameStore.setState({ online: { ...current, error: code } });
     return;
@@ -667,10 +673,33 @@ function applyOnlineSnapshot(wire: import('@trs/shared').WireSnapshot, events: G
   const flashFaction = turnStarted && turnStarted.type === 'turnStarted' ? turnStarted.faction : null;
   const { log: newLog, stats: newStats } = absorbEvents(events, engine);
 
+  // animate online moves: the snapshot teleports, so walk units along the
+  // unitMoved paths from their PREVIOUS sprite positions instead
+  const prevViews = useGameStore.getState().viewUnits;
+  const movedEvents = events.filter((event) => event.type === 'unitMoved') as Array<{ type: 'unitMoved'; unitId: number; path: Array<{ x: number; y: number }> }>;
+
+  const freshViews = engine.units.map(toViewUnit);
+  for (const moved of movedEvents) {
+    const fresh = freshViews.find((unit) => unit.id === moved.unitId);
+    const prev = prevViews.find((unit) => unit.id === moved.unitId);
+    if (!fresh || !prev || moved.path.length < 2) continue;
+    fresh.moving = true;
+    fresh.movePath = moved.path.slice(1);
+    fresh.moveTargetIndex = 0;
+    fresh.pixelX = prev.pixelX;
+    fresh.pixelY = prev.pixelY;
+    fresh.startX = moved.path[0].x;
+    fresh.startY = moved.path[0].y;
+    fresh.startPixelX = prev.pixelX;
+    fresh.startPixelY = prev.pixelY;
+    fresh.x = moved.path[0].x;
+    fresh.y = moved.path[0].y;
+  }
+
   useGameStore.setState((state) => ({
     engine,
     map,
-    viewUnits: engine.units.map(toViewUnit),
+    viewUnits: freshViews,
     graves: engine.graves.map((grave) => ({ ...grave })),
     fxQueue: [...state.fxQueue, ...fx].slice(-64),
     battleLog: [...newLog, ...state.battleLog].slice(-80),
@@ -839,6 +868,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   matchStats: { startedAt: 0, rounds: 0, perFaction: {} },
   restorePrompt: false,
   restorePayload: null,
+  intentError: null,
+  intentErrorAt: 0,
   buyModal: null,
   unitInfo: null,
   tileInfo: null,
@@ -1646,6 +1677,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   startBattle() {
+    // a stale online session (socket left open via a non-disconnect exit path)
+    // would hijack every later local move through confirmMove's online branch
+    if (get().online) get().disconnectOnline();
     const { assets, setup, userMaps, cloudMaps } = get();
     if (!assets || !setup) return;
     const map = [...assets.getMapList(), ...assets.getCampaignMapList(), ...userMaps, ...cloudMaps.map((entry) => entry.map).filter((entry): entry is SkirmishMap => Boolean(entry))].find((m) => m.id === setup.mapId);
@@ -1758,13 +1792,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   updatePreview(x, y) {
-    const { engine, selectedUnitId, pathPreview } = get();
+    const { engine, selectedUnitId, pathPreview, online } = get();
     if (!engine || selectedUnitId === null) return;
     const mover = engine.getUnit(selectedUnitId);
     // moved units may still attack/wait, but never move again this turn
     if (!mover || mover.moved || mover.finished) {
       if (pathPreview) set({ pathPreview: null });
       return;
+    }
+    // online: no move grid on an opponent's turn (the server would reject it)
+    if (online?.status === 'running') {
+      const seat = online.seatFaction;
+      if (seat === null || seat !== engine.currentFaction) {
+        if (pathPreview) set({ pathPreview: null });
+        return;
+      }
     }
     if (pathPreview?.end && pathPreview.end.x === x && pathPreview.end.y === y) return;
     const reachable = engine.computeReachable(selectedUnitId).reachable;

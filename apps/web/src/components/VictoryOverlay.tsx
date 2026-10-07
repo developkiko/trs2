@@ -53,7 +53,7 @@ export default function VictoryOverlay() {
         <div className="modalControls">
           <button className="menuButton" onClick={() => setShowStats(!showStats)}>{ru ? 'Статистика матча' : 'Match stats'}</button>
           {setup && <button className="menuButton" onClick={startBattle}>{tr(lang, 'restart')}</button>}
-          <button className="menuButton secondary" onClick={() => setScreen('menu')}>{tr(lang, 'main')}</button>
+          <button className="menuButton secondary" onClick={() => { if (useGameStore.getState().online) useGameStore.getState().disconnectOnline(); setScreen('menu'); }}>{tr(lang, 'main')}</button>
         </div>
         {showStats && (
           <div className="victoryStats">

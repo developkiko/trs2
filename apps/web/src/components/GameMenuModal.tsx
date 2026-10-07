@@ -35,6 +35,15 @@ export default function GameMenuModal() {
     setTimeout(() => setNote(''), 1600);
   };
 
+  const leaveToMenu = () => {
+    // leaving an online battle MUST drop the session: a live socket would keep
+    // feeding snapshots into whatever battle opens next
+    if (useGameStore.getState().online) useGameStore.getState().disconnectOnline();
+    setOpen(false);
+    setTab('main');
+    setScreen('menu');
+  };
+
   const onReconnect = () => {
     const matchId = online?.matchId;
     if (!matchId) return;
@@ -68,7 +77,7 @@ export default function GameMenuModal() {
                     {ru ? '⟳ Переподкл.' : '⟳ Reconnect'}
                   </button>
                 )}
-                <button className="menuButton secondary" onClick={() => { setOpen(false); setTab('main'); setScreen('menu'); }}>{ru ? 'Выйти в меню' : 'Leave to menu'}</button>
+                <button className="menuButton secondary" onClick={leaveToMenu}>{ru ? 'Выйти в меню' : 'Leave to menu'}</button>
               </div>
             </div>
             {note && <div className="gameMenuNote">{note}</div>}
