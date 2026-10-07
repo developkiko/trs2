@@ -14,6 +14,7 @@ import AdminScreen from '@/components/AdminScreen';
 import SupportScreen from '@/components/SupportScreen';
 import UpdateBanner from '@/components/UpdateBanner';
 import RestorePrompt from '@/components/RestorePrompt';
+import { IncomingInvites } from '@/components/InviteFriends';
 
 export default function Page() {
   const screen = useGameStore((state) => state.screen);
@@ -40,6 +41,7 @@ export default function Page() {
   const shell = (content: React.ReactNode) => (
     <>
       {content}
+      <IncomingInvites />
       <UpdateBanner />
       <RestorePrompt />
     </>

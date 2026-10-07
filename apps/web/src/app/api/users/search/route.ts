@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { and, eq, ilike, ne, or } from 'drizzle-orm';
+import { and, eq, ilike, ne, or, sql } from 'drizzle-orm';
 import { db, isDbConfigured, schema } from '@/db';
 import { auth } from '@/auth';
 import { ensureSocialTables, getAvatar } from '@/lib/social';
@@ -23,7 +23,12 @@ export async function GET(request: Request) {
   const rows = await db()
     .select({ id: schema.users.id, username: schema.users.username, displayName: schema.users.displayName, bannedAt: schema.users.bannedAt })
     .from(schema.users)
-    .where(and(ilike(schema.users.username, `%${q}%`), ne(schema.users.id, session.user.id)))
+    .where(and(
+      ilike(schema.users.username, `%${q}%`),
+      ne(schema.users.id, session.user.id),
+      // privacy: profiles hidden from search never appear here
+      sql`coalesce(hide_from_search, false) = false`,
+    ))
     .limit(10);
 
   const friendships = await db()

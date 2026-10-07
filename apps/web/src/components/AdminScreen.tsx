@@ -76,6 +76,8 @@ const ACTION_RU: Record<string, string> = {
   'user.password_reset': 'сброс пароля',
   'user.rename': 'смена отображаемого ника',
   'user.avatar_reset': 'сброс аватара',
+  'user.lobby_ban': 'бан создания лобби',
+  'user.chat_ban': 'бан чата',
   'map.visibility': 'видимость карты',
   'map.update': 'правка карты',
   'map.delete': 'удаление карты',
@@ -501,6 +503,39 @@ export default function AdminScreen() {
       const payload = await response.json().catch(() => ({}));
       flash(`✗ ${payload?.error ?? response.status}`);
     }
+  };
+
+  const setSoftBan = async (row: AdminUser, kind: 'lobby' | 'chat', value: { days: number } | 'forever' | null) => {
+    const response = await fetch(`/api/admin/users/${row.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(kind === 'lobby' ? { lobbyBan: value } : { chatBan: value }),
+    });
+    if (response.ok) {
+      flash(ru ? 'Готово' : 'Done');
+      await load('users', userQuery);
+      if (detailUserId === row.id) await openUserDetail(row.id);
+    } else {
+      const payload = await response.json().catch(() => ({}));
+      flash(`✗ ${payload?.error ?? response.status}`);
+    }
+  };
+
+  const askSoftBan = (row: AdminUser, kind: 'lobby' | 'chat') => {
+    const label = kind === 'lobby' ? (ru ? 'создания лобби' : 'lobby creation') : (ru ? 'чата' : 'chat');
+    const input = window.prompt(ru ? `Бан ${label} — дней (число, 3650 макс):` : `${kind} ban — days (number, max 3650):`, '10');
+    if (input === null) return;
+    const trimmed = input.trim().toLowerCase();
+    if (trimmed === 'forever' || trimmed === 'навсегда' || trimmed === '∞') {
+      void setSoftBan(row, kind, 'forever');
+      return;
+    }
+    const days = Number(trimmed);
+    if (!Number.isFinite(days) || days <= 0 || days > 3650) {
+      flash('✗ ' + (ru ? 'некорректное число дней' : 'invalid number of days'));
+      return;
+    }
+    void setSoftBan(row, kind, { days: Math.round(days) });
   };
 
   const toggleTelegramAuth = async (enabled: boolean) => {
@@ -992,6 +1027,20 @@ export default function AdminScreen() {
                     <button className="segBtn" disabled={!serverAuth} onClick={() => void grantDonation(detailUser)}>{ru ? 'донат' : 'donate'}</button>
                     <button className="segBtn" disabled={!serverAuth} onClick={() => void resetPassword(detailUser)}>{ru ? 'пароль' : 'passwd'}</button>
                     <button className="segBtn" disabled={!serverAuth} onClick={() => void resetAvatar(detailUser)}>{ru ? 'аватар✗' : 'avatar✗'}</button>
+                    <button className="segBtn" disabled={!serverAuth} title={ru ? 'Бан создания лобби (дни / forever)' : 'Lobby ban (days / forever)'} onClick={() => askSoftBan(detailUser, 'lobby')}>{ru ? 'бан лобби' : 'lobby ban'}</button>
+                    <button className="segBtn" disabled={!serverAuth} title={ru ? 'Бан чата (дни / forever)' : 'Chat ban (days / forever)'} onClick={() => askSoftBan(detailUser, 'chat')}>{ru ? 'бан чата' : 'chat ban'}</button>
+                    {(detailUser as AdminUser & { bans?: { lobbyBanUntil: string | null; chatBanUntil: string | null } }).bans?.lobbyBanUntil && (
+                      <span className="dim">
+                        {ru ? 'лобби до ' : 'lobby till '}
+                        {(() => { const raw = (detailUser as AdminUser & { bans?: { lobbyBanUntil: string | null } }).bans?.lobbyBanUntil ?? ''; return raw.startsWith('9999') || raw.startsWith('infinity') ? '∞' : new Date(raw).toLocaleString(); })()}
+                      </span>
+                    )}
+                    {(detailUser as AdminUser & { bans?: { chatBanUntil: string | null } }).bans?.chatBanUntil && (
+                      <span className="dim">
+                        {ru ? 'чат до ' : 'chat till '}
+                        {(() => { const raw = (detailUser as AdminUser & { bans?: { chatBanUntil: string | null } }).bans?.chatBanUntil ?? ''; return raw.startsWith('9999') || raw.startsWith('infinity') ? '∞' : new Date(raw).toLocaleString(); })()}
+                      </span>
+                    )}
                   </div>
                   <div className="modalControls">
                     <button className="menuButton secondary" onClick={() => setDetailUserId(null)}>{tr(lang, 'close')}</button>

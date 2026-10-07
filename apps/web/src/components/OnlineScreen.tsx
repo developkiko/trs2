@@ -5,23 +5,38 @@ import type { LobbyEntry } from '@trs/shared';
 import Toggle from '@/components/ui/Toggle';
 import { tr, useGameStore, type OnlinePlayer, type VictoryMode } from '@/lib/gameStore';
 import MiniMapCanvas, { resolveLobbyMap } from './MiniMapCanvas';
+import InviteFriendsButton from './InviteFriends';
+import PublicUserModal from './PublicUserModal';
 import { IconCoin } from './icons';
 
 function PlayerChipModal({ player, host, onClose }: { player: OnlinePlayer; host: boolean; onClose: () => void }) {
   const lang = useGameStore((state) => state.lang);
   const ru = lang === 'ru';
   const color = ['blue', 'red', 'green', 'black', 'yellow', 'violet'][player.faction] ?? 'blue';
+  const isDbUser = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(player.uid);
+  const [showProfile, setShowProfile] = useState(false);
   return (
     <div className="modalBackdrop" onClick={onClose}>
       <div className="panel profileChipPanel" onClick={(event) => event.stopPropagation()}>
-        <h2 className="panelTitle">
-          <span className={`playerSquare ${color}`} /> {player.name}{host ? ' 👑' : ''}
-        </h2>
-        <div className="settingsRow"><span>{ru ? 'Роль' : 'Role'}</span><span>{player.faction >= 0 ? (ru ? 'Игрок' : 'Player') : (ru ? 'Зритель' : 'Spectator')}</span></div>
-        <div className="settingsRow"><span>{ru ? 'Статус' : 'Status'}</span><span>{player.ready ? (ru ? 'Готов' : 'Ready') : '…'}</span></div>
-        <div className="modalControls">
-          <button className="menuButton secondary" onClick={onClose}>{tr(lang, 'close')}</button>
-        </div>
+        {showProfile ? (
+          <>
+            <PublicUserModal userId={player.uid} onClose={() => setShowProfile(false)} />
+          </>
+        ) : (
+          <>
+            <h2 className="panelTitle">
+              <span className={`playerSquare ${color}`} /> {player.name}{host ? ' 👑' : ''}
+            </h2>
+            <div className="settingsRow"><span>{ru ? 'Роль' : 'Role'}</span><span>{player.faction >= 0 ? (ru ? 'Игрок' : 'Player') : (ru ? 'Зритель' : 'Spectator')}</span></div>
+            <div className="settingsRow"><span>{ru ? 'Статус' : 'Status'}</span><span>{player.ready ? (ru ? 'Готов' : 'Ready') : '…'}</span></div>
+            <div className="modalControls">
+              {isDbUser && (
+                <button className="menuButton" onClick={() => setShowProfile(true)}>{ru ? 'Профиль' : 'Profile'}</button>
+              )}
+              <button className="menuButton secondary" onClick={onClose}>{tr(lang, 'close')}</button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -57,6 +72,8 @@ export default function OnlineScreen() {
   const [autoTimer, setAutoTimer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [lobbyBanUntil, setLobbyBanUntil] = useState<string | null>(null);
+  const lobbyBanned = Boolean(lobbyBanUntil && new Date(lobbyBanUntil) > new Date());
   const [profileOf, setProfileOf] = useState<OnlinePlayer | null>(null);
 
   // auto lobby name from the nickname — still renameable in the form
@@ -68,6 +85,12 @@ export default function OnlineScreen() {
   useEffect(() => {
     void refreshSiteSettings();
     initOnlineSetup();
+    if (useGameStore.getState().serverAuth) {
+      fetch('/api/profile')
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => setLobbyBanUntil(String(data?.lobbyBanUntil ?? '') || null))
+        .catch(() => undefined);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -123,10 +146,13 @@ export default function OnlineScreen() {
             {seated.map((player) => (
               <button key={player.uid} className="roomPlayer linkLike" onClick={() => setProfileOf(player)}>
                 <span className={`playerSquare ${['blue', 'red', 'green', 'black', 'yellow', 'violet'][player.faction] ?? 'blue'}`} />
-                <span className="roomPlayerName">{player.name}{player.uid === online.hostUid ? ' 👑' : ''}</span>
+                <span className="roomPlayerName">{player.name}{player.uid === online.hostUid ? ' 👑' : ''}{player.connected === false ? ' ⚡' : ''}</span>
               </button>
             ))}
           </div>
+          {online.status === 'lobby' && iAmHost && (
+            <InviteFriendsButton seatedCount={seated.length} />
+          )}
           {online.status === 'connecting' && <div className="dim">{tr(lang, 'loading')}</div>}
           {online.status === 'error' && <div className="loginError">{online.error}</div>}
           {online.error && online.status !== 'error' && <div className="loginError dim">{online.error}</div>}
@@ -310,8 +336,13 @@ export default function OnlineScreen() {
           {lobbyList}
         </div>
 
-        <button className="menuButton createLobbyBtn" disabled={busy} onClick={() => setCreateOpen(true)}>
-          {tr(lang, 'createLobby')}
+        <button
+          className="menuButton createLobbyBtn"
+          disabled={busy || lobbyBanned}
+          title={lobbyBanned && lobbyBanUntil ? (ru ? `Создание лобби заблокировано до ${new Date(lobbyBanUntil).toLocaleString()}` : `Lobby creation banned until ${new Date(lobbyBanUntil).toLocaleString()}`) : ''}
+          onClick={() => setCreateOpen(true)}
+        >
+          {lobbyBanned ? (ru ? 'Создание лобби заблокировано' : 'Lobby creation banned') : tr(lang, 'createLobby')}
         </button>
 
         {createOpen && (

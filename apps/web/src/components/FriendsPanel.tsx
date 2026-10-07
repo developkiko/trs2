@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { IconCancel } from './icons';
+import PublicUserModal from './PublicUserModal';
 
 interface Person {
   id: string;
@@ -73,6 +74,7 @@ export default function FriendsPanel({ serverAuth }: { serverAuth: boolean }) {
   const [results, setResults] = useState<SearchUser[]>([]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     if (!serverAuth) return;
@@ -131,8 +133,15 @@ export default function FriendsPanel({ serverAuth }: { serverAuth: boolean }) {
 
   if (!serverAuth) return null;
 
+  const nickButton = (person: Person, dim = false) => (
+    <button className={`friendName linkLike${dim ? ' dim' : ''}`} title={ru ? 'Открыть профиль' : 'Open profile'} onClick={() => setProfileUserId(person.id)}>
+      {person.username}
+    </button>
+  );
+
   return (
     <div className="friendsPanel">
+      {profileUserId && <PublicUserModal userId={profileUserId} onClose={() => setProfileUserId(null)} />}
       <h3 className="friendsTitle">{ru ? 'Друзья' : 'Friends'}</h3>
 
       {data?.incoming.length ? (
@@ -141,7 +150,7 @@ export default function FriendsPanel({ serverAuth }: { serverAuth: boolean }) {
           {data.incoming.map((entry) => (
             <div key={entry.requestId} className="friendRow">
               <Avatar src={entry.user.avatar} name={entry.user.username} />
-              <span className="friendName">{entry.user.username}</span>
+              {nickButton(entry.user)}
               <span className="friendActions">
                 <button className="segBtn" disabled={busy} onClick={() => void respond(entry.requestId, 'accept')}>{ru ? 'принять' : 'accept'}</button>
                 <button className="segBtn dangerBtn" disabled={busy} onClick={() => void respond(entry.requestId, 'decline')}><IconCancel size={11} /></button>
@@ -158,7 +167,7 @@ export default function FriendsPanel({ serverAuth }: { serverAuth: boolean }) {
         {data?.friends.map((friend) => (
           <div key={friend.id} className="friendRow">
             <Avatar src={friend.avatar} name={friend.username} />
-            <span className="friendName">{friend.username}</span>
+            {nickButton(friend)}
             <span className="friendActions">
               <button className="segBtn dangerBtn" disabled={busy} title={ru ? 'Удалить из друзей' : 'Remove'} onClick={() => void removeFriend(friend.requestId)}>
                 <IconCancel size={11} />
@@ -195,10 +204,10 @@ export default function FriendsPanel({ serverAuth }: { serverAuth: boolean }) {
           maxLength={32}
         />
         {results.map((candidate) => (
-          <div key={candidate.id} className="friendRow">
-            <Avatar src={candidate.avatar} name={candidate.username} />
-            <span className="friendName">{candidate.username}</span>
-            <span className="friendActions">
+            <div key={candidate.id} className="friendRow">
+              <Avatar src={candidate.avatar} name={candidate.username} />
+              {nickButton(candidate)}
+              <span className="friendActions">
               {candidate.state === 'none' && (
                 <button className="segBtn" disabled={busy} onClick={() => void addFriend(candidate.username)}>{ru ? '+ в друзья' : '+ add'}</button>
               )}

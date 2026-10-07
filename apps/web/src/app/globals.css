@@ -2646,3 +2646,53 @@ svg {
 .pStat.off { color: #ffb14d; }
 .pStat.left { color: var(--parchment-dim); }
 .pStat.defeated { color: #ff9d8d; }
+
+/* public player card + invites */
+.publicUserModal {
+  width: min(380px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  position: relative;
+}
+
+.publicAbout {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--parchment);
+  padding: 6px 0;
+  white-space: pre-wrap;
+}
+
+.inviteModal {
+  width: min(360px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.inviteList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.inviteRow {
+  justify-content: space-between;
+}
+
+.inviteToast {
+  border-color: rgba(120, 200, 120, 0.5);
+}
+
+.battleLogTabs {
+  display: flex;
+  gap: 4px;
+}
+
+.battleLogPlayerName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { recordAdminAction, requireAdmin } from '@/lib/admin';
 import { ensureSupporterSchema } from '@/lib/supporters';
-import { ensureSocialTables, getAvatar, setAvatar } from '@/lib/social';
+import { ensureSocialTables, getAvatar, setAvatar, ensureProfileColumns } from '@/lib/social';
 import { hashPassword } from '@/auth';
 
 export const runtime = 'nodejs';
@@ -51,6 +51,21 @@ export async function GET(_request: Request, { params }: Params) {
     losses: row.losses ?? 0,
     mapCount: Number(row.mapCount ?? 0),
     avatar: await getAvatar(id).catch(() => null),
+    bans: await (async () => {
+      try {
+        await ensureProfileColumns();
+        const bans = await db().execute<{ lobby_ban_until: string | null; chat_ban_until: string | null }>(sql`
+          select lobby_ban_until::text as lobby_ban_until, chat_ban_until::text as chat_ban_until
+          from users where id = ${id} limit 1
+        `);
+        return {
+          lobbyBanUntil: bans.rows[0]?.lobby_ban_until ?? null,
+          chatBanUntil: bans.rows[0]?.chat_ban_until ?? null,
+        };
+      } catch {
+        return { lobbyBanUntil: null, chatBanUntil: null };
+      }
+    })(),
   });
 }
 
@@ -70,7 +85,15 @@ export async function PATCH(request: Request, { params }: Params) {
   }
   const { id } = await params;
 
-  let body: { role?: string; banned?: boolean; accountType?: string; resetAvatar?: boolean; displayName?: string } | null = null;
+  let body: {
+    role?: string;
+    banned?: boolean;
+    accountType?: string;
+    resetAvatar?: boolean;
+    displayName?: string;
+    lobbyBan?: { days: number } | 'forever' | null;
+    chatBan?: { days: number } | 'forever' | null;
+  } | null = null;
   try {
     body = await request.json();
   } catch {
@@ -99,6 +122,34 @@ export async function PATCH(request: Request, { params }: Params) {
   if (typeof body.displayName === 'string') {
     patch.displayName = body.displayName.trim().slice(0, 32) || null;
     action = 'user.rename';
+  }
+  if (body.lobbyBan !== undefined) {
+    // { days: number | 'forever' | null } — null lifts the ban
+    await ensureProfileColumns();
+    if (body.lobbyBan === null) {
+      await db().execute(sql`update users set lobby_ban_until = null where id = ${id}`);
+      action = action || 'user.lobby_ban';
+    } else if (body.lobbyBan === 'forever') {
+      await db().execute(sql`update users set lobby_ban_until = 'infinity'::timestamptz where id = ${id}`);
+      action = 'user.lobby_ban';
+    } else if (typeof body.lobbyBan.days === 'number' && body.lobbyBan.days > 0 && body.lobbyBan.days <= 3650) {
+      await db().execute(sql`update users set lobby_ban_until = now() + make_interval(days => ${body.lobbyBan.days}) where id = ${id}`);
+      action = 'user.lobby_ban';
+    }
+  }
+  if (body.chatBan !== undefined) {
+    // chat does not exist yet — the flag is stored now, enforcement lands with chat
+    await ensureProfileColumns();
+    if (body.chatBan === null) {
+      await db().execute(sql`update users set chat_ban_until = null where id = ${id}`);
+      action = action || 'user.chat_ban';
+    } else if (body.chatBan === 'forever') {
+      await db().execute(sql`update users set chat_ban_until = 'infinity'::timestamptz where id = ${id}`);
+      action = 'user.chat_ban';
+    } else if (typeof body.chatBan.days === 'number' && body.chatBan.days > 0 && body.chatBan.days <= 3650) {
+      await db().execute(sql`update users set chat_ban_until = now() + make_interval(days => ${body.chatBan.days}) where id = ${id}`);
+      action = 'user.chat_ban';
+    }
   }
   if (body.accountType) {
     // unified account-type switching: normal | supporter | admin
@@ -143,6 +194,20 @@ export async function PATCH(request: Request, { params }: Params) {
     }
   }
 
+  // lobby/chat bans via raw SQL don't touch the drizzle patch: when nothing
+  // else was set, skip the empty update entirely
+  if (Object.keys(patch).length === 1 && (body.lobbyBan !== undefined || body.chatBan !== undefined)) {
+    const [user] = await db()
+      .select({ username: schema.users.username })
+      .from(schema.users)
+      .where(eq(schema.users.id, id))
+      .limit(1);
+    if (!user) {
+      return NextResponse.json({ error: 'not-found' }, { status: 404 });
+    }
+    await recordAdminAction(guard, action || 'user.lobby_ban', user.username, { userId: id });
+    return NextResponse.json({ ok: true });
+  }
   if (Object.keys(patch).length === 1) {
     return NextResponse.json({ error: 'nothing-to-update' }, { status: 400 });
   }

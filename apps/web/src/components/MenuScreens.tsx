@@ -5,6 +5,7 @@ import SettingsPanel from '@/components/SettingsPanel';
 import TgLoginButton from '@/components/TgLoginButton';
 import { IconStar } from './icons';
 import FriendsPanel, { Avatar } from '@/components/FriendsPanel';
+import Toggle from '@/components/ui/Toggle';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { sound } from '@/lib/sound';
 
@@ -27,7 +28,16 @@ interface ProfileData {
   user: { id: string; username: string; displayName: string | null; role: string; createdAt: string; avatar: string | null; telegram: { id: number; username: string | null } | null };
   stats: { wins: number; losses: number; finished: number };
   mapCount: number;
+  about?: string;
+  hideFromSearch?: boolean;
+  profilePrivate?: boolean;
+  accentColor?: string;
+  inviteSetting?: string;
+  lobbyBanUntil?: string | null;
+  chatBanUntil?: string | null;
 }
+
+const ACCENT_PALETTE = ['#c8a24a', '#e0684b', '#4bb2e0', '#63c76a', '#b06fe0', '#e04b9e', '#4be0c9', '#f0f0f0'];
 
 function pluralDays(n: number): string {
   const mod10 = n % 10;
@@ -48,6 +58,9 @@ export function ProfileScreen() {
   const [linkNote, setLinkNote] = useState('');
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [profile, setProfile] = useState<ProfileData | null>(null);
+  const [aboutDraft, setAboutDraft] = useState('');
+  const [profileNote, setProfileNote] = useState('');
+  const [accentDraft, setAccentDraft] = useState('');
   const [supporter, setSupporter] = useState<{ active: boolean; daysLeft: number; supporterUntil: string | null; history: Array<{ id: string; amountUsd: number; createdAt: string; grantsDays: number }> } | null>(null);
   const [avatarNote, setAvatarNote] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -62,6 +75,8 @@ export function ProfileScreen() {
       .then((data) => {
         if (data?.user) {
           setProfile(data as ProfileData);
+          setAboutDraft(String(data.about ?? ''));
+          setAccentDraft(String(data.accentColor ?? ''));
           setTgBotState();
           // telegram link status comes with profile (see API below)
           setTg(data.user.telegram ? { id: data.user.telegram.id, username: data.user.telegram.username } : null);
@@ -143,6 +158,23 @@ export function ProfileScreen() {
 
   const stats = profile?.stats;
 
+  const patchProfile = async (patch: Record<string, unknown>, okText: string) => {
+    setProfileNote('');
+    const response = await fetch('/api/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (response.ok) {
+      setProfileNote(okText);
+      setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
+    } else {
+      const payload = await response.json().catch(() => ({}));
+      setProfileNote(`✗ ${payload?.error ?? response.status}`);
+    }
+    setTimeout(() => setProfileNote(''), 2500);
+  };
+
   return (
     <main className="menuShell">
       <div className="panel menuPanel">
@@ -176,6 +208,87 @@ export function ProfileScreen() {
           </div>
         )}
         {avatarNote && <div className="savedNote">{avatarNote}</div>}
+
+        {serverAuth && (
+          <div className="friendSection">
+            <div className="friendSectionTitle">{ru ? 'Профиль и приватность' : 'Profile & privacy'}</div>
+            <label className="fieldLabel">
+              {ru ? 'О себе' : 'About me'}
+              <textarea
+                className="fieldInput"
+                rows={2}
+                maxLength={200}
+                value={aboutDraft}
+                placeholder={ru ? 'Пара слов о себе (до 200 символов)…' : 'A few words about you (up to 200 chars)…'}
+                onChange={(event) => setAboutDraft(event.target.value)}
+              />
+              <span className="fieldHint">{aboutDraft.length}/200</span>
+            </label>
+            <div className="settingsRow">
+              <span title={ru ? 'Профиль не будет находиться в поиске игроков' : 'Your profile will not appear in player search'}>
+                {ru ? 'Скрыть профиль из поиска' : 'Hide from player search'}
+              </span>
+              <Toggle checked={Boolean(profile?.hideFromSearch)} onChange={(value) => void patchProfile({ hideFromSearch: value }, ru ? 'Сохранено' : 'Saved')} />
+            </div>
+            <div className="settingsRow">
+              <span title={ru ? 'Другие увидят только ник и аватар' : 'Others will only see your nickname and avatar'}>
+                {ru ? 'Скрыть всё, кроме ника и аватара' : 'Hide everything but nickname and avatar'}
+              </span>
+              <Toggle checked={Boolean(profile?.profilePrivate)} onChange={(value) => void patchProfile({ profilePrivate: value }, ru ? 'Сохранено' : 'Saved')} />
+            </div>
+            <div className="settingsRow">
+              <span title={ru ? 'Кто может отправлять тебе приглашения в лобби' : 'Who can send you lobby invites'}>
+                {ru ? 'Кто может приглашать меня в лобби' : 'Who can invite me to lobbies'}
+              </span>
+              <select
+                className="fieldInput"
+                style={{ maxWidth: 140 }}
+                value={profile?.inviteSetting ?? 'all'}
+                onChange={(event) => void patchProfile({ inviteSetting: event.target.value }, ru ? 'Сохранено' : 'Saved')}
+              >
+                <option value="all">{ru ? 'все' : 'everyone'}</option>
+                <option value="friends">{ru ? 'только друзья' : 'friends only'}</option>
+                <option value="nobody">{ru ? 'никто' : 'nobody'}</option>
+              </select>
+            </div>
+            {supporter?.active && (
+              <div className="settingsRow">
+                <span title={ru ? 'Градиент в углу твоей карточки игрока' : 'Gradient on your player card corner'}>
+                  {ru ? 'Цвет карточки (для поддержавших)' : 'Card color (supporters)'}
+                </span>
+                <span className="friendActions">
+                  {ACCENT_PALETTE.map((color) => (
+                    <button
+                      key={color}
+                      className={`colorBrush${accentDraft === color ? ' selected' : ''}`}
+                      style={{ background: color }}
+                      onClick={() => { setAccentDraft(color); void patchProfile({ accentColor: color }, ru ? 'Цвет сохранён' : 'Color saved'); }}
+                    />
+                  ))}
+                </span>
+              </div>
+            )}
+            {(profile?.lobbyBanUntil || profile?.chatBanUntil) && (
+              <div className="dim">
+                {profile?.lobbyBanUntil && new Date(profile.lobbyBanUntil) > new Date() && (
+                  <div>{ru ? `Создание лобби заблокировано до ${new Date(profile.lobbyBanUntil).toLocaleString()}` : `Lobby creation banned until ${new Date(profile.lobbyBanUntil).toLocaleString()}`}</div>
+                )}
+                {profile?.chatBanUntil && new Date(profile.chatBanUntil) > new Date() && (
+                  <div>{ru ? `Чат заблокирован до ${new Date(profile.chatBanUntil).toLocaleString()}` : `Chat banned until ${new Date(profile.chatBanUntil).toLocaleString()}`}</div>
+                )}
+              </div>
+            )}
+            <button
+              className="menuButton compact"
+              disabled={aboutDraft === (profile?.about ?? '')}
+              onClick={() => void patchProfile({ about: aboutDraft }, ru ? 'О себе сохранено' : 'About saved')}
+            >
+              {ru ? 'Сохранить «о себе»' : 'Save "about me"'}
+            </button>
+            {profileNote && <div className="savedNote">{profileNote}</div>}
+          </div>
+        )}
+
         {supporter?.active && (
           <div className="supporterBadge">
             <IconStar size={13} />

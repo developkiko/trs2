@@ -49,3 +49,62 @@ const AVATAR_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 export function isValidAvatarDataUrl(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 110_000 && AVATAR_RE.test(value);
 }
+
+/** Profile/social columns beyond the core users table (lazy, no migrations). */
+export async function ensureProfileColumns(): Promise<void> {
+  await ensureSocialTables();
+  await db().execute(sql`alter table users add column if not exists about varchar(200) not null default ''`);
+  await db().execute(sql`alter table users add column if not exists hide_from_search boolean not null default false`);
+  await db().execute(sql`alter table users add column if not exists profile_private boolean not null default false`);
+  await db().execute(sql`alter table users add column if not exists accent_color varchar(16) not null default ''`);
+  await db().execute(sql`alter table users add column if not exists invite_setting varchar(8) not null default 'all'`);
+  await db().execute(sql`alter table users add column if not exists lobby_ban_until timestamptz`);
+  await db().execute(sql`alter table users add column if not exists chat_ban_until timestamptz`);
+}
+
+export interface PublicProfile {
+  id: string;
+  username: string;
+  displayName: string | null;
+  avatar: string | null;
+  about: string | null;
+  accentColor: string | null;
+  supporterUntil: string | null;
+  wins: number;
+  losses: number;
+  registeredAt: string;
+  private: boolean;
+}
+
+/** Public profile respecting the privacy toggle: private → nick + avatar only. */
+export async function getPublicProfile(userId: string, viewerIsSelfOrAdmin: boolean): Promise<PublicProfile | null> {
+  await ensureProfileColumns();
+  const result = await db().execute<{
+    username: string; display_name: string | null; avatar: string | null; about: string | null;
+    accent_color: string | null; supporter_until: string | null; profile_private: boolean;
+    created_at: string; wins: number | null; losses: number | null;
+  }>(sql`
+    select u.username, u.display_name, u.created_at, u.supporter_until, u.about,
+           u.accent_color, u.profile_private,
+           coalesce((select avatar from users a where a.id = u.id), null) as avatar,
+           coalesce((select wins from user_stats s where s.user_id = u.id), 0) as wins,
+           coalesce((select losses from user_stats s where s.user_id = u.id), 0) as losses
+    from users u where u.id = ${userId} limit 1
+  `);
+  const row = result.rows[0];
+  if (!row) return null;
+  const priv = Boolean(row.profile_private) && !viewerIsSelfOrAdmin;
+  return {
+    id: userId,
+    username: row.username,
+    displayName: priv ? null : row.display_name,
+    avatar: row.avatar,
+    about: priv ? null : row.about,
+    accentColor: priv ? null : row.accent_color,
+    supporterUntil: priv ? null : row.supporter_until,
+    wins: priv ? 0 : Number(row.wins ?? 0),
+    losses: priv ? 0 : Number(row.losses ?? 0),
+    registeredAt: priv ? '' : new Date(row.created_at).toISOString(),
+    private: priv,
+  };
+}

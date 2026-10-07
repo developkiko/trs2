@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { isDbConfigured } from '@/db';
+import { db, isDbConfigured } from '@/db';
 
 export const runtime = 'nodejs';
 
@@ -36,6 +36,22 @@ export async function POST(request: Request) {
     const session = await auth();
     if (!session?.user?.name) {
       return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+    }
+    // lobby-creation ban gate: banned players can join lobbies but not host
+    try {
+      const { ensureProfileColumns } = await import('@/lib/social');
+      await ensureProfileColumns();
+      const check = await import('drizzle-orm').then((orm) =>
+        db().execute<{ lobby_ban_until: string | null }>(
+          orm.sql`select lobby_ban_until::text as lobby_ban_until from users where id = ${session.user.id} limit 1`,
+        ),
+      );
+      const until = check.rows[0]?.lobby_ban_until ?? null;
+      if (until && new Date(until) > new Date()) {
+        return NextResponse.json({ error: 'lobby-banned', until }, { status: 403 });
+      }
+    } catch {
+      // gate is best-effort: missing schema means no ban exists
     }
     const token = await sign(
       {
