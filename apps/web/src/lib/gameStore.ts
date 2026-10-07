@@ -778,11 +778,17 @@ async function fetchCloudMaps(): Promise<CloudMap[]> {
 }
 
 async function loadAssets(): Promise<AssetManager> {
-  if (!assetsSingleton) {
-    assetsSingleton = new AssetManager();
-    await assetsSingleton.loadAll();
-  }
-  return assetsSingleton;
+  // never let a wedged asset load hang the loading screen forever: after the
+  // safety window, proceed with whatever the manager managed to load
+  if (assetsSingleton) return assetsSingleton;
+  const manager = new AssetManager();
+  const settled = await Promise.race([
+    manager.loadAll().then(() => true as const),
+    new Promise<false>((resolve) => setTimeout(() => resolve(false), 60000)),
+  ]);
+  assetsSingleton = manager;
+  if (!settled) console.warn('asset loading did not finish in 60s — continuing with partial assets');
+  return manager;
 }
 
 function toViewUnit(unit: EngineUnit): RuntimeUnit {

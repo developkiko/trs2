@@ -41,7 +41,14 @@ export class AssetManager {
     const image = new Image();
     image.decoding = 'async';
     image.src = path;
-    await image.decode();
+    // decode() can hang forever on a wedged cached response (PWA SW race);
+    // bound it so loadAll can never stall the loading screen
+    const decoded = image.decode();
+    decoded.catch(() => {});
+    await Promise.race([
+      decoded,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`image decode timeout: ${path}`)), 10000)),
+    ]);
     return image;
   }
 

@@ -196,6 +196,17 @@ export default function OnlineScreen() {
     if (result.ok && result.id) {
       useGameStore.setState({ onlineNotice: null });
       await connectOnline(result.id);
+    } else {
+      useGameStore.setState({
+        onlineNotice:
+          result.error === 'no-token'
+            ? ru
+              ? 'Нет входа в аккаунт — перезайди и попробуй снова'
+              : 'Not signed in — log in again and retry'
+            : ru
+              ? 'Не удалось создать лобби — попробуй ещё раз'
+              : 'Failed to create the lobby — try again',
+      });
     }
   };
 
