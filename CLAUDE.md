@@ -71,13 +71,9 @@ node apps/web/scripts/gen-movelab.cjs   # + прогнать packages/engine tes
 - **Воркер не автодеплоится.** Забыл `wrangler deploy` → в проде старый онлайн-код при новом вебе.
   Локальный запуск воркера: `.dev.vars` (gitignored) с `REALTIME_SECRET=trs-dev-secret-change-me`
   или `--var REALTIME_SECRET:...` — без него любой POST → 500 (пустой HMAC-ключ).
-  Прод-секрет: `REALTIME_SECRET` воркера = `AUTH_SECRET` веба (Vercel, production+preview).
+  Прод-секрет: `REALTIME_SECRET` воркера = `AUTH_SECRET` веба (Vercel, production+preview);
   2026-10-07: прод-значение было найдено пустым (500 на любой токен) и отротировано на новый
-  64-hex — значение в `C:	rs2-web	mpealtime-secret.txt` (не в репо); ротация сбрасывает все
-  сессии (NextAuth JWE).
-  Прод-секрет: `REALTIME_SECRET` воркера = `AUTH_SECRET` веба (Vercel, production+preview).
-  2026-10-07: прод-значение было найдено пустым (500 на любой токен) и отрourierировано на новый
-  64-hex — значение в `C:	rs2-web	mpealtime-secret.txt` (не в репо); ротация сбрасывает все
+  64-hex, лежит в C:/trs2-web/tmp/realtime-secret.txt (не в репо); ротация сбрасывает все
   сессии (NextAuth JWE).
 - **Онлайн-карты (2026-10-06)**: воркер бандлит s0–s11 + m0–m7 (s12 = Move Lab, только веб); `POST /lobbies`
   принимает inline-облачную карту `map:{name,width,height,tilesB64,units}` (валидация `normalizeInlineMap`
