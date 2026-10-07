@@ -1423,6 +1423,17 @@ svg {
 .vis-public { color: #8fdc8f; border-color: rgba(120, 200, 120, 0.4); }
 .vis-official { color: var(--gold-bright); border-color: rgba(255, 215, 0, 0.4); }
 .vis-private { color: var(--parchment-dim); }
+.vis-pending { color: #f0c060; border-color: rgba(240, 190, 90, 0.5); }
+.vis-rejected { color: #e88; border-color: rgba(230, 120, 120, 0.5); }
+
+.rejectReasonRow {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.rejectReasonRow .fieldInput { flex: 1; min-width: 140px; }
 
 .mapsControls {
   display: flex;
@@ -2711,4 +2722,12 @@ svg {
   font-size: 13px;
   font-weight: 600;
   pointer-events: none;
+}
+
+.pagerRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 10px;
 }

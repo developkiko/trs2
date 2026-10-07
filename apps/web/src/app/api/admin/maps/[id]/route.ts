@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { mapUploadSchema } from '@/lib/mapSchema';
-import { recordAdminAction, requireAdmin } from '@/lib/admin';
+import { ensureMapReviewColumns, recordAdminAction, requireAdmin } from '@/lib/admin';
 
 export const runtime = 'nodejs';
 
@@ -10,6 +10,7 @@ type Params = { params: Promise<{ id: string }> };
 
 /** Full map data for the admin — works for ANY map, including other players' private ones. */
 export async function GET(_request: Request, { params }: Params) {
+  await ensureMapReviewColumns();
   const guard = await requireAdmin();
   if (!guard.ok) {
     return NextResponse.json({ error: guard.error }, { status: guard.status });
@@ -22,6 +23,8 @@ export async function GET(_request: Request, { params }: Params) {
       width: schema.maps.width,
       height: schema.maps.height,
       visibility: schema.maps.visibility,
+      status: schema.maps.status,
+      reviewNote: schema.maps.reviewNote,
       playsCount: schema.maps.playsCount,
       createdAt: schema.maps.createdAt,
       updatedAt: schema.maps.updatedAt,
@@ -39,6 +42,7 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 export async function PATCH(request: Request, { params }: Params) {
+  await ensureMapReviewColumns();
   const guard = await requireAdmin();
   if (!guard.ok) {
     return NextResponse.json({ error: guard.error }, { status: guard.status });
@@ -47,6 +51,8 @@ export async function PATCH(request: Request, { params }: Params) {
 
   let body: {
     visibility?: string;
+    moderate?: 'approve' | 'reject';
+    note?: string;
     name?: string;
     width?: number;
     height?: number;
@@ -61,6 +67,27 @@ export async function PATCH(request: Request, { params }: Params) {
   if (!body) return NextResponse.json({ error: 'bad-json' }, { status: 400 });
   if (body.visibility !== undefined && !['private', 'public', 'official'].includes(body.visibility)) {
     return NextResponse.json({ error: 'invalid-visibility' }, { status: 400 });
+  }
+
+  if (body.moderate) {
+    const note = String(body.note ?? '').slice(0, 200);
+    const status = body.moderate === 'approve' ? 'approved' : 'rejected';
+    if (status === 'rejected' && !note) {
+      return NextResponse.json({ error: 'need-reason' }, { status: 400 });
+    }
+    const updated = await db()
+      .update(schema.maps)
+      .set({ status, reviewNote: status === 'approved' ? null : note, reviewedAt: new Date(), updatedAt: new Date() })
+      .where(eq(schema.maps.id, id))
+      .returning({ id: schema.maps.id, name: schema.maps.name });
+    if (updated.length === 0) {
+      return NextResponse.json({ error: 'not-found' }, { status: 404 });
+    }
+    await recordAdminAction(guard, body.moderate === 'approve' ? 'map.approve' : 'map.reject', updated[0].name, {
+      mapId: id,
+      note: note || undefined,
+    });
+    return NextResponse.json({ ok: true });
   }
 
   const patch: Record<string, unknown> = { updatedAt: new Date() };
@@ -98,6 +125,11 @@ export async function PATCH(request: Request, { params }: Params) {
 
   if (body.visibility !== undefined) {
     patch.visibility = body.visibility;
+    if (body.visibility === 'official' || body.visibility === 'public') {
+      patch.status = 'approved';
+      patch.reviewNote = null;
+      patch.reviewedAt = new Date();
+    }
   }
 
   if (Object.keys(patch).length === 1) {

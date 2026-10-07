@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
-import { desc, eq, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, isDbConfigured, schema } from '@/db';
 import { auth } from '@/auth';
 import { mapUploadSchema } from '@/lib/mapSchema';
+import { ensureMapReviewColumns } from '@/lib/admin';
 
 export const runtime = 'nodejs';
 
@@ -11,17 +12,19 @@ export async function GET() {
   if (!isDbConfigured()) {
     return NextResponse.json({ maps: [] });
   }
+  await ensureMapReviewColumns();
   const session = await auth();
   const userId = session?.user?.id;
 
+  // public lists show only moderation-approved maps; owners always see their own
+  const publicApproved = and(
+    eq(schema.maps.visibility, 'public'),
+    or(eq(schema.maps.status, 'approved'), isNull(schema.maps.status)),
+  );
   const rows = await db()
     .select()
     .from(schema.maps)
-    .where(
-      userId
-        ? or(eq(schema.maps.visibility, 'public'), eq(schema.maps.ownerId, userId))
-        : eq(schema.maps.visibility, 'public'),
-    )
+    .where(userId ? or(publicApproved, eq(schema.maps.ownerId, userId)) : publicApproved)
     .orderBy(desc(schema.maps.updatedAt))
     .limit(200);
 
@@ -32,6 +35,8 @@ export async function GET() {
       width: row.width,
       height: row.height,
       visibility: row.visibility,
+      status: row.status,
+      reviewNote: row.reviewNote,
       mine: userId ? row.ownerId === userId : false,
       data: row.data,
     })),
@@ -70,6 +75,7 @@ export async function POST(request: Request) {
       height: parsed.data.height,
       data: { tilesB64: parsed.data.tilesB64, units: parsed.data.units },
       visibility: 'private',
+      status: 'approved',
     })
     .returning({ id: schema.maps.id });
 

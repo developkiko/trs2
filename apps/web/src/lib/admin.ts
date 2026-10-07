@@ -62,3 +62,14 @@ export async function recordAdminAction(
     // audit is best-effort
   }
 }
+
+let mapReviewColumnsReady = false;
+
+/** Lazy `maps.status/review_note/reviewed_at` — moderation state of cloud maps. */
+export async function ensureMapReviewColumns(): Promise<void> {
+  if (mapReviewColumnsReady || !isDbConfigured()) return;
+  await db().execute(sql`alter table maps add column if not exists status varchar(16) not null default 'approved'`);
+  await db().execute(sql`alter table maps add column if not exists review_note text`);
+  await db().execute(sql`alter table maps add column if not exists reviewed_at timestamptz`);
+  mapReviewColumnsReady = true;
+}

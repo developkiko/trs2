@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { db, isDbConfigured, schema } from '@/db';
 import { auth } from '@/auth';
 import { mapUploadSchema } from '@/lib/mapSchema';
+import { ensureMapReviewColumns } from '@/lib/admin';
 
 export const runtime = 'nodejs';
 
@@ -12,6 +13,7 @@ export async function GET(_request: Request, { params }: Params) {
   if (!isDbConfigured()) {
     return NextResponse.json({ error: 'db-unavailable' }, { status: 503 });
   }
+  await ensureMapReviewColumns();
   const { id } = await params;
   const session = await auth();
   const [row] = await db().select().from(schema.maps).where(eq(schema.maps.id, id)).limit(1);
@@ -33,6 +35,7 @@ export async function PATCH(request: Request, { params }: Params) {
   if (!isDbConfigured()) {
     return NextResponse.json({ error: 'db-unavailable' }, { status: 503 });
   }
+  await ensureMapReviewColumns();
   const { id } = await params;
   const session = await auth();
   if (!session?.user?.id) {
@@ -82,9 +85,43 @@ export async function PATCH(request: Request, { params }: Params) {
     patch.width = parsed.data.width;
     patch.height = parsed.data.height;
     patch.data = { tilesB64: parsed.data.tilesB64, units: parsed.data.units };
+    const [current] = await db()
+      .select({ status: schema.maps.status })
+      .from(schema.maps)
+      .where(eq(schema.maps.id, id))
+      .limit(1);
+    if (current?.status === 'rejected') {
+      patch.status = 'pending';
+      patch.reviewNote = null;
+      patch.reviewedAt = null;
+    }
   } else {
     if (body?.name) patch.name = String(body.name).slice(0, 40);
-    if (body?.visibility === 'public' || body?.visibility === 'private') patch.visibility = body.visibility;
+    if (body?.visibility === 'public' || body?.visibility === 'private') {
+      patch.visibility = body.visibility;
+      if (body.visibility === 'public') {
+        const [current] = await db()
+          .select({ role: schema.users.role, status: schema.maps.status })
+          .from(schema.maps)
+          .leftJoin(schema.users, eq(schema.users.id, schema.maps.ownerId))
+          .where(eq(schema.maps.id, id))
+          .limit(1);
+        // non-admin publishes go through review; admins publish instantly
+        if (current?.role === 'admin') {
+          patch.status = 'approved';
+          patch.reviewNote = null;
+          patch.reviewedAt = new Date();
+        } else if (current?.status !== 'pending') {
+          patch.status = 'pending';
+          patch.reviewNote = null;
+          patch.reviewedAt = null;
+        }
+      } else {
+        patch.status = 'approved';
+        patch.reviewNote = null;
+        patch.reviewedAt = null;
+      }
+    }
   }
 
   const updated = await db()

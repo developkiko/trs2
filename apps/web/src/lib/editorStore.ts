@@ -82,9 +82,32 @@ function index(x: number, y: number, width: number): number {
   return y * width + x;
 }
 
+interface EditorSnapshot {
+  width: number;
+  height: number;
+  tiles: number[];
+  caps: number[];
+  units: EditorUnit[];
+}
+
+function snapshotOf(editor: EditorState): EditorSnapshot {
+  return { width: editor.width, height: editor.height, tiles: [...editor.tiles], caps: [...editor.caps], units: editor.units.map((unit) => ({ ...unit })) };
+}
+
+const HISTORY_LIMIT = 100;
+const STROKE_COALESCE_MS = 500;
+
 interface EditorStoreState {
   editor: EditorState | null;
   dirty: boolean;
+  undoStack: EditorSnapshot[];
+  redoStack: EditorSnapshot[];
+  lastHistoryAt: number;
+  pushHistory(): void;
+  undo(): void;
+  redo(): void;
+  canUndo(): boolean;
+  canRedo(): boolean;
   openNew(): void;
   openOfficial(map: SkirmishMap): void;
   openUser(state: EditorState): void;
@@ -120,9 +143,56 @@ function blankState(): EditorState {
 export const useEditorStore = create<EditorStoreState>((set, get) => ({
   editor: null,
   dirty: false,
+  undoStack: [],
+  redoStack: [],
+  lastHistoryAt: 0,
+
+  pushHistory() {
+    const { editor, undoStack, lastHistoryAt } = get();
+    if (!editor) return;
+    const now = Date.now();
+    if (now - lastHistoryAt <= STROKE_COALESCE_MS) return; // same brush stroke: undo returns to pre-stroke
+    set({
+      undoStack: [...undoStack.slice(-HISTORY_LIMIT + 1), snapshotOf(editor)],
+      redoStack: [],
+      lastHistoryAt: now,
+    });
+  },
+
+  canUndo() {
+    return get().undoStack.length > 0;
+  },
+
+  canRedo() {
+    return get().redoStack.length > 0;
+  },
+
+  undo() {
+    const { editor, undoStack, redoStack } = get();
+    if (!editor || undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    set({
+      editor: { ...editor, ...previous, tiles: [...previous.tiles], caps: [...previous.caps], units: previous.units.map((unit) => ({ ...unit })) },
+      undoStack: undoStack.slice(0, -1),
+      redoStack: [...redoStack.slice(-HISTORY_LIMIT + 1), snapshotOf(editor)],
+      dirty: true,
+    });
+  },
+
+  redo() {
+    const { editor, undoStack, redoStack } = get();
+    if (!editor || redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    set({
+      editor: { ...editor, ...next, tiles: [...next.tiles], caps: [...next.caps], units: next.units.map((unit) => ({ ...unit })) },
+      redoStack: redoStack.slice(0, -1),
+      undoStack: [...undoStack.slice(-HISTORY_LIMIT + 1), snapshotOf(editor)],
+      dirty: true,
+    });
+  },
 
   openNew() {
-    set({ editor: blankState(), dirty: false });
+    set({ undoStack: [], redoStack: [], lastHistoryAt: 0, editor: blankState(), dirty: false });
   },
 
   openOfficial(map) {
@@ -147,11 +217,11 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
         }
       }
     }
-    set({ editor: state, dirty: false });
+    set({ undoStack: [], redoStack: [], lastHistoryAt: 0, editor: state, dirty: false });
   },
 
   openUser(saved) {
-    set({ editor: { ...saved }, dirty: false });
+    set({ undoStack: [], redoStack: [], lastHistoryAt: 0, editor: { ...saved }, dirty: false });
   },
 
   openCloud(map, opts) {
@@ -178,11 +248,11 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
         }
       }
     }
-    set({ editor: state, dirty: false });
+    set({ undoStack: [], redoStack: [], lastHistoryAt: 0, editor: state, dirty: false });
   },
 
   close() {
-    set({ editor: null, dirty: false });
+    set({ undoStack: [], redoStack: [], lastHistoryAt: 0, editor: null, dirty: false });
   },
 
   setName(name) {
@@ -208,7 +278,13 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       return x < editor.width && y < editor.height ? editor.caps[index(x, y, editor.width)] : 0;
     });
     const units = editor.units.filter((unit) => unit.x < w && unit.y < h);
-    set({ editor: { ...editor, width: w, height: h, tiles, caps, units }, dirty: true });
+    set({
+      editor: { ...editor, width: w, height: h, tiles, caps, units },
+      undoStack: [...get().undoStack.slice(-HISTORY_LIMIT + 1), snapshotOf(editor)],
+      redoStack: [],
+      lastHistoryAt: Date.now(),
+      dirty: true,
+    });
   },
 
   setFaction(faction) {
@@ -233,6 +309,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     const { editor } = get();
     if (!editor) return;
     if (x < 0 || y < 0 || x >= editor.width || y >= editor.height) return;
+    get().pushHistory();
     const width = editor.width;
     const tiles = [...editor.tiles];
     const caps = [...editor.caps];

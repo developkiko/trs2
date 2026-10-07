@@ -33,6 +33,10 @@ export const maps = pgTable(
     data: jsonb('data').notNull(),
     /** private | public | official */
     visibility: varchar('visibility', { length: 16 }).notNull().default('private'),
+    /** moderation state of the map: approved | pending | rejected (lazy column) */
+    status: varchar('status', { length: 16 }).notNull().default('approved'),
+    reviewNote: text('review_note'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     playsCount: integer('plays_count').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

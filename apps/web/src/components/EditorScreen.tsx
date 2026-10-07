@@ -61,11 +61,32 @@ export default function EditorScreen() {
   const selectTile = useEditorStore((state) => state.selectTile);
   const selectUnit = useEditorStore((state) => state.selectUnit);
   const paint = useEditorStore((state) => state.paint);
+  const undo = useEditorStore((state) => state.undo);
+  const redo = useEditorStore((state) => state.redo);
+  const undoDepth = useEditorStore((state) => state.undoStack.length);
+  const redoDepth = useEditorStore((state) => state.redoStack.length);
   const normalizedSave = useEditorStore((state) => state.normalizedSave);
   const exportJson = useEditorStore((state) => state.exportJson);
   const validate = useEditorStore((state) => state.validate);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    if (!editor) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        useEditorStore.getState().undo();
+      } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
+        event.preventDefault();
+        useEditorStore.getState().redo();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editor]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const painting = useRef(false);
@@ -296,7 +317,12 @@ export default function EditorScreen() {
             {cloudMaps.length > 0 && (
               <optgroup label={lang === 'ru' ? '— Облачные —' : '— Cloud —'}>
                 {cloudMaps.map((entry) => (
-                  <option key={entry.id} value={entry.id}>{entry.name}{entry.mine ? '' : ` · ${entry.visibility}`}</option>
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                    {entry.mine && entry.status === 'pending' ? (lang === 'ru' ? ' · на проверке' : ' · pending') : ''}
+                    {entry.mine && entry.status === 'rejected' ? (lang === 'ru' ? ` · отклонена: ${entry.reviewNote ?? ''}` : ` · rejected: ${entry.reviewNote ?? ''}`) : ''}
+                    {entry.mine ? '' : ` · ${entry.visibility}`}
+                  </option>
                 ))}
               </optgroup>
             )}
@@ -394,7 +420,21 @@ export default function EditorScreen() {
           )}
           <button className="menuButton compact" onClick={() => { openNew(); }}>{tr(lang, 'create')}</button>
           {!isCloud && (
-            <button className="menuButton compact" onClick={save} disabled={readOnly || (!dirty && editor.mapId !== 'new')}>{tr(lang, 'save')}</button>
+            <>
+              <button
+                className="menuButton compact"
+                disabled={undoDepth === 0}
+                title={lang === 'ru' ? 'Отменить (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
+                onClick={() => undo()}
+              >↶</button>
+              <button
+                className="menuButton compact"
+                disabled={redoDepth === 0}
+                title={lang === 'ru' ? 'Вернуть (Ctrl+Y / Ctrl+Shift+Z)' : 'Redo (Ctrl+Y / Ctrl+Shift+Z)'}
+                onClick={() => redo()}
+              >↷</button>
+              <button className="menuButton compact" onClick={save} disabled={readOnly || (!dirty && editor.mapId !== 'new')}>{tr(lang, 'save')}</button>
+            </>
           )}
           <button className="menuButton compact" onClick={cloneMap} title={lang === 'ru' ? 'Клонировать в мои карты' : 'Clone into my maps'}>⧉</button>
           {serverAuth && user && (

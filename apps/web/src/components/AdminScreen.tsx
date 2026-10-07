@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { tr, useGameStore } from '@/lib/gameStore';
 import { CAMPAIGN_NAMES, SKIRMISH_NAMES, type SkirmishMap } from '@trs/shared';
 import { IconCancel, IconShield, IconStar, IconSwords } from './icons';
@@ -42,6 +42,9 @@ interface AdminMap {
   width: number;
   height: number;
   visibility: string;
+  status?: string;
+  reviewNote?: string | null;
+  reviewedAt?: string | null;
   playsCount: number;
   createdAt: string;
   updatedAt?: string;
@@ -69,6 +72,8 @@ interface AuditEntry {
 }
 
 const ACTION_RU: Record<string, string> = {
+  'map.approve': 'карта одобрена',
+  'map.reject': 'карта отклонена',
   'user.promote': 'выданы права админа',
   'user.demote': 'сняты права админа',
   'user.ban': 'бан игрока',
@@ -111,7 +116,7 @@ function AdminMapThumb({ map }: { map: SkirmishMap }) {
 }
 
 /** Cloud-map card: live thumbnail + metadata + moderation actions. */
-function AdminCloudCard({ row, ru, lang, serverAuth, onVisibility, onDelete, onEdit }: {
+function AdminCloudCard({ row, ru, lang, serverAuth, onVisibility, onDelete, onEdit, onModerate, rejectReason, onRejectReason, children }: {
   row: AdminMap;
   ru: boolean;
   lang: string;
@@ -119,6 +124,10 @@ function AdminCloudCard({ row, ru, lang, serverAuth, onVisibility, onDelete, onE
   onVisibility: (id: string, visibility: string) => void;
   onDelete: (id: string, name: string) => void;
   onEdit: (row: AdminMap) => void;
+  onModerate: (id: string, decision: 'approve' | 'reject', note?: string) => void;
+  rejectReason: { id: string; value: string } | null;
+  onRejectReason: (value: { id: string; value: string } | null) => void;
+  children?: ReactNode;
 }) {
   const map = useMemo(
     () => (row.data ? cloudDataToMap(`cloud:${row.id}`, row.name, row.width, row.height, row.data) : null),
@@ -135,8 +144,16 @@ function AdminCloudCard({ row, ru, lang, serverAuth, onVisibility, onDelete, onE
         <span className="dim">{row.width}×{row.height} · {ru ? 'партий' : 'plays'}: {row.playsCount}</span>
         <span className="dim">{new Date(row.updatedAt ?? row.createdAt).toLocaleDateString()}</span>
         <span className={`visChip vis-${row.visibility}`}>{row.visibility}</span>
+        {row.status === 'pending' && <span className="visChip vis-pending">{ru ? 'на проверке' : 'pending'}</span>}
+        {row.status === 'rejected' && <span className="visChip vis-rejected" title={row.reviewNote ?? ''}>{ru ? 'отклонена' : 'rejected'}</span>}
       </div>
       <div className="adminMapActions">
+        {(row.status === 'pending' || row.status === 'rejected') && (
+          <button className="segBtn" disabled={!serverAuth} onClick={() => onModerate(row.id, 'approve')}>{ru ? 'одобрить' : 'approve'}</button>
+        )}
+        {row.status === 'pending' && (
+          <button className="segBtn" disabled={!serverAuth} onClick={() => onRejectReason(rejectReason?.id === row.id ? null : { id: row.id, value: '' })}>{ru ? 'отклонить' : 'reject'}</button>
+        )}
         {row.visibility !== 'public' && (
           <button className="segBtn" disabled={!serverAuth} title={ru ? 'Все смогут выбрать' : 'Everyone can pick it'} onClick={() => onVisibility(row.id, 'public')}>{ru ? 'опубликовать' : 'publish'}</button>
         )}
@@ -149,6 +166,7 @@ function AdminCloudCard({ row, ru, lang, serverAuth, onVisibility, onDelete, onE
         <button className="segBtn" disabled={!serverAuth} title={ru ? 'Открыть в редакторе' : 'Open in the editor'} onClick={() => onEdit(row)}>{ru ? 'правка' : 'edit'}</button>
         <button className="segBtn dangerBtn" disabled={!serverAuth} title={lang === 'ru' ? 'Удалить' : 'Delete'} onClick={() => onDelete(row.id, row.name)}><IconCancel size={11} /></button>
       </div>
+      {children}
     </div>
   );
 }
@@ -181,6 +199,21 @@ function AdminBuiltinCard({ map, ru, hidden, onToggle, onEdit }: {
   );
 }
 
+function Pager({ info, ru, onPage }: {
+  info: { page: number; pages: number } | undefined;
+  ru: boolean;
+  onPage: (page: number) => void;
+}) {
+  if (!info || info.pages <= 1) return null;
+  return (
+    <div className="pagerRow">
+      <button className="segBtn" disabled={info.page <= 1} onClick={() => onPage(info.page - 1)}>◀</button>
+      <span className="dim">{ru ? `стр. ${info.page} из ${info.pages}` : `page ${info.page} / ${info.pages}`}</span>
+      <button className="segBtn" disabled={info.page >= info.pages} onClick={() => onPage(info.page + 1)}>▶</button>
+    </div>
+  );
+}
+
 export default function AdminScreen() {
   const lang = useGameStore((state) => state.lang);
   const user = useGameStore((state) => state.user);
@@ -207,9 +240,16 @@ export default function AdminScreen() {
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [telegramAuth, setTelegramAuth] = useState<boolean>(false);
   const [savingSettings, setSavingSettings] = useState(false);
-  const [mapFilter, setMapFilter] = useState<'all' | 'public' | 'private' | 'official'>('all');
+  const [mapFilter, setMapFilter] = useState<'all' | 'public' | 'private' | 'official' | 'pending'>('all');
+  const [rejectReason, setRejectReason] = useState<{ id: string; value: string } | null>(null);
   const [mapQuery, setMapQuery] = useState('');
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
+  const [pageUsers, setPageUsers] = useState(1);
+  const [pageMatches, setPageMatches] = useState(1);
+  const [pageAudit, setPageAudit] = useState(1);
+  const [pageMaps, setPageMaps] = useState(1);
+  const [pageInfo, setPageInfo] = useState<Partial<Record<'users' | 'matches' | 'maps' | 'audit', { page: number; pages: number }>>>({});
+  const [liveLobbies, setLiveLobbies] = useState<Array<{ id: string; name: string; hostName: string; mapName: string; players: number; maxPlayers: number; phase: string }>>([]);
   const [detailUser, setDetailUser] = useState<(AdminUser & { avatar: string | null }) | null>(null);
   const [detailRename, setDetailRename] = useState('');
 
@@ -261,11 +301,29 @@ export default function AdminScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pageUsers, pageMatches, pageAudit, pageMaps]);
 
   useEffect(() => {
     void load(tab);
   }, [tab, load]);
+
+  // live lobby list (worker REST), refreshed while the Overview is open
+  useEffect(() => {
+    if (tab !== 'overview' || !serverAuth) return;
+    let alive = true;
+    const poll = async () => {
+      try {
+        const base = useGameStore.getState().realtimeUrl();
+        const data = await fetch(`${base}/lobbies`).then((r) => r.json());
+        if (alive && Array.isArray(data)) setLiveLobbies(data);
+      } catch {
+        if (alive) setLiveLobbies([]);
+      }
+    };
+    void poll();
+    const timer = setInterval(poll, 15000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [tab, serverAuth]);
 
   // debounce the users search
   useEffect(() => {
@@ -453,6 +511,22 @@ export default function AdminScreen() {
     }
   };
 
+  const moderateMap = async (id: string, decision: 'approve' | 'reject', note = '') => {
+    const response = await fetch(`/api/admin/maps/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ moderate: decision, note }),
+    });
+    if (response.ok) {
+      setRejectReason(null);
+      flash(decision === 'approve' ? (ru ? 'Карта одобрена' : 'Map approved') : (ru ? 'Карта отклонена' : 'Map rejected'));
+      await load('maps');
+    } else {
+      const payload = await response.json().catch(() => ({}));
+      flash(`✗ ${payload?.error ?? response.status}`);
+    }
+  };
+
   const deleteMap = async (id: string, name: string) => {
     if (!window.confirm(`${lang === 'ru' ? 'Удалить карту' : 'Delete map'} "${name}"?`)) return;
     const response = await fetch(`/api/admin/maps/${id}`, { method: 'DELETE' });
@@ -611,8 +685,16 @@ export default function AdminScreen() {
 
   const ru = lang === 'ru';
 
+  // pending maps get their own quick-action section (also searchable)
+  const pendingMaps = maps.filter((row) => {
+    const q = mapQuery.trim().toLowerCase();
+    if (q && !row.name.toLowerCase().includes(q) && !(row.ownerName ?? '').toLowerCase().includes(q)) return false;
+    return row.status === 'pending';
+  });
   const visibleCloudMaps = maps
-    .filter((row) => mapFilter === 'all' || row.visibility === mapFilter)
+    // the dedicated pending section covers pending when browsing everything
+    .filter((row) => !(mapFilter === 'all' && row.status === 'pending'))
+    .filter((row) => mapFilter === 'all' || (mapFilter === 'pending' ? row.status === 'pending' : row.visibility === mapFilter))
     .filter((row) => {
       const q = mapQuery.trim().toLowerCase();
       if (!q) return true;
@@ -660,12 +742,35 @@ export default function AdminScreen() {
         )}
 
         {tab === 'overview' && stats && (
-          <div className="adminStats">
-            <div className="statCard"><dt>{ru ? 'Игроков' : 'Users'}</dt><dd>{stats.users}</dd><dt>{ru ? `+${stats.usersToday} за сутки` : `+${stats.usersToday} today`}</dt></div>
-            <div className="statCard"><dt>{ru ? 'Забанено' : 'Banned'}</dt><dd>{stats.banned}</dd></div>
-            <div className="statCard"><dt>{ru ? 'Карт (публ/прив/офиц)' : 'Maps (pub/priv/off)'}</dt><dd>{stats.maps.public}/{stats.maps.private}/{stats.maps.official}</dd><dt>{ru ? `+${stats.maps.today} за сутки` : `+${stats.maps.today} today`}</dt></div>
-            <div className="statCard"><dt>{ru ? 'Матчей (идёт/финиш/сутки)' : 'Matches (run/done/today)'}</dt><dd>{stats.matches.running}/{stats.matches.finished}/{stats.matches.today}</dd></div>
-          </div>
+          <>
+            <div className="adminStats">
+              <div className="statCard"><dt>{ru ? 'Игроков' : 'Users'}</dt><dd>{stats.users}</dd><dt>{ru ? `+${stats.usersToday} за сутки` : `+${stats.usersToday} today`}</dt></div>
+              <div className="statCard"><dt>{ru ? 'Забанено' : 'Banned'}</dt><dd>{stats.banned}</dd></div>
+              <div className="statCard"><dt>{ru ? 'Карт (публ/прив/офиц)' : 'Maps (pub/priv/off)'}</dt><dd>{stats.maps.public}/{stats.maps.private}/{stats.maps.official}</dd><dt>{ru ? `+${stats.maps.today} за сутки` : `+${stats.maps.today} today`}</dt></div>
+              <div className="statCard"><dt>{ru ? 'Лобби сейчас' : 'Live lobbies'}</dt><dd>{liveLobbies.length}</dd><dt>{ru ? 'обновляется каждые 15 с' : 'refreshes every 15 s'}</dt></div>
+              <div className="statCard"><dt>{ru ? 'Матчей (идёт/финиш/сутки)' : 'Matches (run/done/today)'}</dt><dd>{stats.matches.running}/{stats.matches.finished}/{stats.matches.today}</dd></div>
+            </div>
+
+            <h2 className="adminSubTitle">{ru ? `Живые лобби · ${liveLobbies.length}` : `Live lobbies · ${liveLobbies.length}`}</h2>
+            {liveLobbies.length > 0 ? (
+              <div className="adminTable">
+                <div className="adminRow head">
+                  <span>{ru ? 'Лобби' : 'Lobby'}</span><span>{ru ? 'Хост' : 'Host'}</span><span>{ru ? 'Карта' : 'Map'}</span><span>{ru ? 'Игроков' : 'Players'}</span><span>{ru ? 'Фаза' : 'Phase'}</span>
+                </div>
+                {liveLobbies.map((lobby) => (
+                  <div key={lobby.id} className="adminRow">
+                    <span title={lobby.id}>{lobby.name}</span>
+                    <span>{lobby.hostName}</span>
+                    <span className="dim">{lobby.mapName || '—'}</span>
+                    <span>{lobby.players}/{lobby.maxPlayers}</span>
+                    <span className="dim">{lobby.phase}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="dim">{ru ? 'Сейчас открытых лобби нет' : 'No open lobbies right now'}</div>
+            )}
+          </>
         )}
 
         {tab === 'users' && (
@@ -735,6 +840,7 @@ export default function AdminScreen() {
               </div>
             )}
             {!loading && !unavailable && users.length === 0 && <div className="dim">{ru ? 'Никого не найдено' : 'Nobody found'}</div>}
+            <Pager info={pageInfo.users} ru={ru} onPage={setPageUsers} />
           </>
         )}
         {tab === 'maps' && (
@@ -759,6 +865,42 @@ export default function AdminScreen() {
               <span className="dim">{ru ? 'фильтр только показывает; смена видимости — кнопками на карточке' : 'the filter only shows; change visibility with the card buttons'}</span>
             </div>
 
+            {pendingMaps.length > 0 && (
+              <>
+                <h2 className="adminSubTitle">{ru ? `На проверке · ${pendingMaps.length}` : `Pending review · ${pendingMaps.length}`}</h2>
+                <div className="adminMapGrid">
+                  {pendingMaps.map((row) => (
+                    <AdminCloudCard
+                      key={row.id}
+                      row={row}
+                      ru={ru}
+                      lang={lang}
+                      serverAuth={serverAuth}
+                      onVisibility={(id, visibility) => void patchMap(id, visibility)}
+                      onDelete={(id, name) => void deleteMap(id, name)}
+                      onEdit={(target) => void editCloudMap(target)}
+                      onModerate={(id, decision, note) => void moderateMap(id, decision, note)}
+                      rejectReason={rejectReason}
+                      onRejectReason={setRejectReason}
+                    >
+                      {rejectReason?.id === row.id && (
+                        <div className="rejectReasonRow">
+                          <input
+                            className="fieldInput"
+                            placeholder={ru ? 'Причина отклонения (обязательно)…' : 'Rejection reason (required)…'}
+                            value={rejectReason.value}
+                            onChange={(event) => setRejectReason({ id: row.id, value: event.target.value })}
+                          />
+                          <button className="segBtn dangerBtn" disabled={!rejectReason.value.trim()} onClick={() => void moderateMap(row.id, 'reject', rejectReason.value.trim())}>{ru ? 'отклонить' : 'reject'}</button>
+                          <button className="segBtn" onClick={() => setRejectReason(null)}>{ru ? 'отмена' : 'cancel'}</button>
+                        </div>
+                      )}
+                    </AdminCloudCard>
+                  ))}
+                </div>
+              </>
+            )}
+
             <h2 className="adminSubTitle">{ru ? `Карты игроков (облачные) · ${visibleCloudMaps.length}` : `Player maps (cloud) · ${visibleCloudMaps.length}`}</h2>
             {visibleCloudMaps.length > 0 ? (
               <div className="adminMapGrid">
@@ -772,7 +914,23 @@ export default function AdminScreen() {
                     onVisibility={(id, visibility) => void patchMap(id, visibility)}
                     onDelete={(id, name) => void deleteMap(id, name)}
                     onEdit={(target) => void editCloudMap(target)}
-                  />
+                    onModerate={(id, decision, note) => void moderateMap(id, decision, note)}
+                    rejectReason={rejectReason}
+                    onRejectReason={setRejectReason}
+                  >
+                    {rejectReason?.id === row.id && (
+                      <div className="rejectReasonRow">
+                        <input
+                          className="fieldInput"
+                          placeholder={ru ? 'Причина отклонения (обязательно)…' : 'Rejection reason (required)…'}
+                          value={rejectReason.value}
+                          onChange={(event) => setRejectReason({ id: row.id, value: event.target.value })}
+                        />
+                        <button className="segBtn dangerBtn" disabled={!rejectReason.value.trim()} onClick={() => void moderateMap(row.id, 'reject', rejectReason.value.trim())}>{ru ? 'отклонить' : 'reject'}</button>
+                        <button className="segBtn" onClick={() => setRejectReason(null)}>{ru ? 'отмена' : 'cancel'}</button>
+                      </div>
+                    )}
+                  </AdminCloudCard>
                 ))}
               </div>
             ) : (
@@ -782,6 +940,8 @@ export default function AdminScreen() {
                   : (ru ? 'Ничего не подходит под фильтр/поиск' : 'Nothing matches the filter/search')}</div>
               )
             )}
+
+            <Pager info={pageInfo.maps} ru={ru} onPage={setPageMaps} />
 
             {(mapFilter === 'all' || mapFilter === 'official') && (
               <>
@@ -842,6 +1002,11 @@ export default function AdminScreen() {
             })}
           </div>
         )}
+
+        {tab === 'matches' && matches.length === 0 && !loading && !unavailable && !loadError && (
+          <div className="dim">{ru ? 'Матчей пока нет' : 'No matches yet'}</div>
+        )}
+        {tab === 'matches' && <Pager info={pageInfo.matches} ru={ru} onPage={setPageMatches} />}
 
         {tab === 'settings' && (
           <div className="settingsEditor">
@@ -973,6 +1138,7 @@ export default function AdminScreen() {
             !loading && !unavailable && <div className="dim">{ru ? 'Пока пусто — журнал появится после первых действий' : 'Empty — entries appear after admin actions'}</div>
           )
         )}
+        {tab === 'audit' && <Pager info={pageInfo.audit} ru={ru} onPage={setPageAudit} />}
         {detailUserId && (
           <div className="modalBackdrop" onClick={() => setDetailUserId(null)}>
             <div className="panel adminUserModal" onClick={(event) => event.stopPropagation()}>

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { desc, eq, ilike, sql } from 'drizzle-orm';
+import { count, desc, eq, ilike, sql } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { requireAdmin } from '@/lib/admin';
 import { ensureSupporterSchema } from '@/lib/supporters';
@@ -15,6 +15,11 @@ export async function GET(request: Request) {
   const q = new URL(request.url).searchParams.get('q')?.trim() ?? '';
   await ensureSupporterSchema().catch(() => undefined);
 
+  const params = new URL(request.url).searchParams;
+  const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
+  const limit = Math.max(1, Math.min(100, Number(params.get('limit') ?? 25) || 25));
+  const whereQ = q ? ilike(schema.users.username, '%' + q + '%') : undefined;
+  const [{ value: total }] = await db().select({ value: count() }).from(schema.users).where(whereQ);
   const rows = await db()
     .select({
       id: schema.users.id,
@@ -33,11 +38,15 @@ export async function GET(request: Request) {
     })
     .from(schema.users)
     .leftJoin(schema.userStats, eq(schema.userStats.userId, schema.users.id))
-    .where(q ? ilike(schema.users.username, `%${q}%`) : undefined)
+    .where(whereQ)
     .orderBy(desc(schema.users.createdAt))
-    .limit(500);
+    .limit(limit)
+    .offset((page - 1) * limit);
 
   return NextResponse.json({
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / limit)),
     users: rows.map((row) => ({
       ...row,
       balanceUsd: Number(row.balanceUsd ?? 0),

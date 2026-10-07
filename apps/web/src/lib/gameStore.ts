@@ -66,6 +66,8 @@ export interface CloudMap {
   width: number;
   height: number;
   visibility: string;
+  status?: string;
+  reviewNote?: string | null;
   mine: boolean;
   map: SkirmishMap | null;
 }
@@ -755,12 +757,14 @@ async function fetchCloudMaps(): Promise<CloudMap[]> {
     const data = await fetch('/api/maps').then((response) => response.json());
     if (!Array.isArray(data?.maps)) return [];
     return data.maps.map(
-      (entry: { id: string; name: string; width: number; height: number; visibility: string; mine: boolean; data: { tilesB64: string; units: Array<{ type: number; faction: number; x: number; y: number }> } }) => ({
+      (entry: { id: string; name: string; width: number; height: number; visibility: string; status?: string; reviewNote?: string | null; mine: boolean; data: { tilesB64: string; units: Array<{ type: number; faction: number; x: number; y: number }> } }) => ({
         id: `cloud:${entry.id}`,
         name: entry.name,
         width: entry.width,
         height: entry.height,
         visibility: entry.visibility,
+        status: entry.status,
+        reviewNote: entry.reviewNote,
         mine: entry.mine,
         map: {
           id: `cloud:${entry.id}`,
