@@ -2227,4 +2227,5 @@ export { ABILITY };
 // Debug/automation hook (headless tests, console tinkering).
 if (typeof window !== 'undefined') {
   (window as unknown as { __trs: typeof useGameStore }).__trs = useGameStore;
+  (window as unknown as { __editor: typeof useEditorStore }).__editor = useEditorStore;
 }
