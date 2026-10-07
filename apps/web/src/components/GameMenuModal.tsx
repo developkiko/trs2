@@ -54,17 +54,23 @@ export default function GameMenuModal() {
 
         {tab === 'main' && (
           <>
-            <button className="menuButton" onClick={() => { setOpen(false); }}>{ru ? '↩ Вернуться' : '↩ Back to game'}</button>
-            <button className="menuButton" onClick={() => setTab('settings')}>{tr(lang, 'settings')}</button>
-            {!isOnline && (
-              <button className="menuButton" onClick={onSave} disabled={engine.status !== 'running'}>{ru ? '💾 Сохранить игру' : '💾 Save game'}</button>
-            )}
-            {isOnline && (
-              <button className="menuButton" onClick={onReconnect} disabled={!canReconnect} title={canReconnect ? '' : (ru ? 'Нет активного матча' : 'No active match')}>
-                {ru ? '⟳ Переподключиться' : '⟳ Reconnect'}
-              </button>
-            )}
-            <button className="menuButton secondary" onClick={() => { setOpen(false); setTab('main'); setScreen('menu'); }}>{ru ? 'Выйти в главное меню' : 'Leave to main menu'}</button>
+            <div className="menuColumns">
+              <div className="menuCol">
+                <button className="menuButton" onClick={() => { setOpen(false); }}>{ru ? '↩ Вернуться' : '↩ Back to game'}</button>
+                <button className="menuButton" onClick={() => setTab('settings')}>{tr(lang, 'settings')}</button>
+                {!isOnline && (
+                  <button className="menuButton" onClick={onSave} disabled={engine.status !== 'running'}>{ru ? '💾 Сохранить' : '💾 Save'}</button>
+                )}
+              </div>
+              <div className="menuCol">
+                {isOnline && (
+                  <button className="menuButton" onClick={onReconnect} disabled={!canReconnect} title={canReconnect ? '' : (ru ? 'Нет активного матча' : 'No active match')}>
+                    {ru ? '⟳ Переподкл.' : '⟳ Reconnect'}
+                  </button>
+                )}
+                <button className="menuButton secondary" onClick={() => { setOpen(false); setTab('main'); setScreen('menu'); }}>{ru ? 'Выйти в меню' : 'Leave to menu'}</button>
+              </div>
+            </div>
             {note && <div className="gameMenuNote">{note}</div>}
           </>
         )}

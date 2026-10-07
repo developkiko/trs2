@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useGameStore } from '@/lib/gameStore';
 
-/** "A new version shipped" banner: the service worker took over mid-session,
- *  so the running page is the old build until a reload. */
+/** Mandatory update gate: when the service worker takes over mid-session the
+ *  running page is the old build — block everything until the user reloads. */
 export default function UpdateBanner() {
   const lang = useGameStore((state) => state.lang);
   const [updateReady, setUpdateReady] = useState(false);
@@ -23,11 +23,20 @@ export default function UpdateBanner() {
   }, []);
 
   if (!updateReady) return null;
+  const ru = lang === 'ru';
   return (
-    <div className="updateBanner">
-      <span>{lang === 'ru' ? 'Доступна новая версия игры' : 'A new version is available'}</span>
-      <button className="menuButton compact" onClick={() => window.location.reload()}>{lang === 'ru' ? 'Обновить' : 'Reload'}</button>
-      <button className="menuButton compact secondary" onClick={() => setUpdateReady(false)} title={lang === 'ru' ? 'Позже' : 'Later'}>✕</button>
+    <div className="modalBackdrop updateBackdrop" style={{ zIndex: 90 }}>
+      <div className="panel updateModal">
+        <h1 className="panelTitle">{ru ? 'Обновление' : 'Update'}</h1>
+        <p className="updateText">
+          {ru
+            ? 'Доступна новая версия игры. Нажми «Обновить», чтобы продолжить — прогресс онлайн-матча не теряется.'
+            : 'A new version of the game is available. Tap "Reload" to continue — online match progress is kept.'}
+        </p>
+        <button className="menuButton updateReloadBtn" onClick={() => window.location.reload()}>
+          {ru ? 'Обновить' : 'Reload'}
+        </button>
+      </div>
     </div>
   );
 }

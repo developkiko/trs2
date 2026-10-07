@@ -51,6 +51,15 @@ export interface MatchStats {
   perFaction: Record<string, FactionMatchStats>;
 }
 
+/** Local-battle autosave payload (sessionStorage) for refresh recovery. */
+export interface RestorePayload {
+  snapshot: import('@trs/shared').WireSnapshot;
+  mapName: string;
+  team: boolean;
+  aiFactions: number[];
+  matchStats: MatchStats;
+}
+
 export interface CloudMap {
   id: string;
   name: string;
@@ -66,6 +75,7 @@ export interface OnlinePlayer {
   name: string;
   faction: number;
   ready: boolean;
+  connected?: boolean;
 }
 
 export interface OnlineConfig {
@@ -169,6 +179,8 @@ interface GameStoreState {
   victory: { winnerTeam: number | null; winners: string; winnerFactions: number[] } | null;
   battleLog: BattleLogEntry[];
   matchStats: MatchStats;
+  restorePrompt: boolean;
+  restorePayload: RestorePayload | null;
   fps: number;
   gameStartedAt: number;
 
@@ -176,6 +188,7 @@ interface GameStoreState {
   refreshSiteSettings(): Promise<void>;
   initOnlineSetup(): void;
   toggleOfficialMapHidden(mapId: string): Promise<boolean>;
+  resolveRestore(restore: boolean): void;
   setScreen(screen: Screen): void;
   setLang(lang: Lang): void;
   login(username: string, password: string): boolean;
@@ -585,6 +598,9 @@ function handleServerMessage(message: Record<string, unknown>): void {  const st
     setOnline({ status: 'running' });
     applyTimer();
     useGameStore.setState({ screen: 'game' });
+    if (typeof window !== 'undefined') {
+      try { sessionStorage.setItem('trs-screen', 'game'); } catch { /* best-effort */ }
+    }
     return;
   }
 
@@ -598,6 +614,9 @@ function handleServerMessage(message: Record<string, unknown>): void {  const st
 
   if (type === 'finished') {
     setOnline({ status: 'finished' });
+    if (typeof window !== 'undefined') {
+      try { sessionStorage.removeItem('trs-online-match'); } catch { /* best-effort */ }
+    }
     return;
   }
 
@@ -818,6 +837,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   fxQueue: [],
   battleLog: [],
   matchStats: { startedAt: 0, rounds: 0, perFaction: {} },
+  restorePrompt: false,
+  restorePayload: null,
   buyModal: null,
   unitInfo: null,
   tileInfo: null,
@@ -887,6 +908,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   async connectOnline(matchId) {
     get().disconnectOnline();
+    if (typeof window !== 'undefined') {
+      try { sessionStorage.setItem('trs-online-match', matchId); } catch { /* best-effort */ }
+    }
     const session: OnlineSession = {
       ws: null,
       matchId,
@@ -946,6 +970,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   disconnectOnline() {
+    if (typeof window !== 'undefined') {
+      try { sessionStorage.removeItem('trs-online-match'); } catch { /* best-effort */ }
+    }
     const { online } = get();
     if (pingInterval !== null) {
       clearInterval(pingInterval);
@@ -1250,10 +1277,53 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       settings,
       screen: user ? 'menu' : 'login',
     });
+
+    // -------------------------------------------------- restore after refresh
+    if (typeof window === 'undefined') return;
+    let savedScreen: string | null = null;
+    let savedMatch: string | null = null;
+    let savedBattle: string | null = null;
+    try {
+      savedScreen = sessionStorage.getItem('trs-screen');
+      savedMatch = sessionStorage.getItem('trs-online-match');
+      savedBattle = sessionStorage.getItem('trs-battle');
+    } catch {
+      return;
+    }
+    const restorable = savedScreen && !['menu', 'setup', 'editor', 'loading', 'login', 'game'].includes(savedScreen);
+    if (restorable && savedScreen) {
+      set({ screen: savedScreen as Screen });
+      return;
+    }
+    if (savedScreen === 'game' && savedMatch) {
+      // straight back into the online battle (WS welcome carries the snapshot)
+      set({ screen: 'online' });
+      void get().connectOnline(savedMatch);
+      return;
+    }
+    if (savedScreen === 'game' && savedBattle) {
+      try {
+        const payload = JSON.parse(savedBattle) as RestorePayload;
+        if (payload?.snapshot) {
+          set({ restorePayload: payload, restorePrompt: true });
+        }
+      } catch {
+        sessionStorage.removeItem('trs-battle');
+      }
+    }
   },
 
   setScreen(screen) {
     set({ screen });
+    // remember the screen so a page refresh returns the player where he was
+    if (typeof window !== 'undefined') {
+      try {
+        sessionStorage.setItem('trs-screen', screen);
+        if (screen !== 'game' && screen !== 'online') sessionStorage.removeItem('trs-online-match');
+      } catch {
+        // storage unavailable — restore is best-effort
+      }
+    }
     // screen music: menu keeps the main theme, battle picks a faction mood
     const sfx = sound();
     if (screen === 'menu' || screen === 'settings' || screen === 'profile' || screen === 'admin' || screen === 'editor' || screen === 'online') {
@@ -1494,6 +1564,54 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
+  /** Refresh-recovery: rebuild the interrupted local battle, or drop it. */
+  resolveRestore(restore) {
+    const payload = get().restorePayload;
+    set({ restorePrompt: false, restorePayload: null });
+    if (typeof window !== 'undefined') sessionStorage.removeItem('trs-battle');
+    if (!restore || !payload) {
+      get().setScreen('menu');
+      return;
+    }
+    const engine = buildMirrorEngine(payload.snapshot);
+    if (!engine) {
+      get().setScreen('menu');
+      return;
+    }
+    const map: SkirmishMap = {
+      id: 'restored',
+      name: payload.mapName || 'Battle',
+      width: engine.width,
+      height: engine.height,
+      tiles: engine.tiles,
+      units: [],
+    };
+    set({
+      engine,
+      map,
+      viewUnits: engine.units.map(toViewUnit),
+      graves: engine.graves.map((grave) => ({ ...grave })),
+      selectedUnitId: null,
+      pathPreview: null,
+      attackMode: false,
+      victory: null,
+      turnFlash: null,
+      battleLog: [],
+      matchStats: payload.matchStats ?? { startedAt: Date.now(), rounds: engine.round, perFaction: {} },
+      gameStartedAt: Date.now(),
+      screen: 'game',
+      aiFactions: payload.aiFactions ?? [],
+      aiBusy: false,
+      aiFocusUnitId: null,
+      version: get().version + 1,
+    });
+    if (typeof window !== 'undefined') {
+      try { sessionStorage.setItem('trs-battle', JSON.stringify(payload)); } catch { /* best-effort */ }
+    }
+    get().setScreen('game');
+    get().maybeRunAi();
+  },
+
   /** Create the setup object from admin-configured defaults (online screen uses it when the player came straight from the menu). */
   initOnlineSetup() {
     if (get().setup) return;
@@ -1620,6 +1738,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         aiFocusUnitId: null,
         version: get().version + 1,
       });
+      if (typeof window !== 'undefined') {
+        try { sessionStorage.setItem('trs-screen', 'game'); } catch { /* best-effort */ }
+      }
       get().maybeRunAi();
     } catch (error) {
       console.error('failed to start battle', error);
@@ -1994,6 +2115,26 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       lockedUnitId: stillLocked ? locked : null,
       version: get().version + 1,
     });
+
+    // local-battle autosave (sessionStorage): refresh recovery, best-effort
+    if (!get().online && typeof window !== 'undefined') {
+      try {
+        if (engine.status === 'running') {
+          sessionStorage.setItem('trs-battle', JSON.stringify({
+            snapshot: snapshotToWire(engine.getState()),
+            mapName: get().map?.name ?? '',
+            team: new Set(engine.players.map((player) => player.team)).size < Math.max(1, engine.players.length),
+            aiFactions: get().aiFactions,
+            matchStats: newStats,
+            savedAt: Date.now(),
+          }));
+        } else {
+          sessionStorage.removeItem('trs-battle');
+        }
+      } catch {
+        // storage full — autosave is best-effort
+      }
+    }
 
     // record the offline result for the admin stats (fire-and-forget, once);
     // online finishes are reported by the realtime worker instead

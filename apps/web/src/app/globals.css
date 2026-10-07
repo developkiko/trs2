@@ -2494,3 +2494,155 @@ svg {
     grid-template-columns: 1fr;
   }
 }
+
+/* ------------------------------------------------------------ batch: online screen + menus */
+
+.fieldHint {
+  display: block;
+  font-size: 11px;
+  color: var(--parchment-dim);
+  margin-top: 2px;
+}
+
+.createLobbyBtn {
+  font-size: 16px;
+  padding: 12px 20px;
+  margin-top: 10px;
+  border-width: 2px;
+  box-shadow: 0 0 18px rgba(255, 215, 0, 0.14);
+}
+
+.createLobbyModal {
+  width: min(430px, 94vw);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.lobbyListScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.onlinePanel {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+
+/* update gate */
+.updateBackdrop {
+  z-index: 90;
+}
+
+.updateModal {
+  width: min(380px, 92vw);
+  text-align: center;
+  gap: 12px;
+}
+
+.updateText {
+  font-size: 14px;
+  color: var(--parchment);
+  line-height: 1.45;
+}
+
+.updateReloadBtn {
+  font-size: 17px;
+  padding: 12px 20px;
+  border-width: 2px;
+  box-shadow: 0 0 18px rgba(255, 215, 0, 0.2);
+}
+
+/* menus: fixed viewport, panels scroll internally, page never scrolls */
+.menuShell {
+  overflow: hidden;
+}
+
+.menuShell > .panel {
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+}
+
+.menuColumns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  align-content: start;
+}
+
+.menuCol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.menuCol .menuButton {
+  width: 100%;
+}
+
+@media (max-width: 560px) {
+  .menuColumns {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* motd marquee + main menu columns */
+.mainMenuPanel {
+  width: min(520px, 94vw);
+}
+
+.motdBanner {
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.motdTrack {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.motdTrack.scrolling {
+  animation: motdScroll 16s linear infinite;
+}
+
+@keyframes motdScroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.gameMenuPanel .menuColumns {
+  align-content: stretch;
+}
+
+.gameMenuPanel .menuButton {
+  width: 100%;
+}
+
+/* player status icons in the game header */
+.sqWrap {
+  position: relative;
+}
+
+.pStat {
+  position: absolute;
+  top: -7px;
+  right: -4px;
+  font-size: 9px;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: rgba(8, 11, 18, 0.9);
+  border: 1px solid rgba(210, 180, 110, 0.4);
+}
+
+.pStat.on { color: #8fdc8f; }
+.pStat.off { color: #ffb14d; }
+.pStat.left { color: var(--parchment-dim); }
+.pStat.defeated { color: #ff9d8d; }

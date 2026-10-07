@@ -56,7 +56,13 @@ export default function OnlineScreen() {
   const [turnSeconds, setTurnSeconds] = useState(120);
   const [autoTimer, setAutoTimer] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [profileOf, setProfileOf] = useState<OnlinePlayer | null>(null);
+
+  // auto lobby name from the nickname — still renameable in the form
+  useEffect(() => {
+    if (user) setName((current) => current || `Лобби ${user.username}`);
+  }, [user]);
 
   // admin-configured lobby defaults (refreshed every time the screen opens)
   useEffect(() => {
@@ -155,7 +161,7 @@ export default function OnlineScreen() {
       ? publicCloudMaps.find((entry) => entry.id === mapId)?.name ?? mapId
       : mapId;
     const result = await createOnlineLobby({
-      name: name.trim() || `${user?.username ?? 'Host'} [${mapLabel}]`,
+      name: name.trim() || `${lobbyName} · ${mapLabel}`,
       mapId,
       turnSeconds,
       autoTimer,
@@ -174,119 +180,151 @@ export default function OnlineScreen() {
     { value: 'both', label: ru ? 'Оба' : 'Both' },
   ];
 
+  const moneyLimits = siteSettings.lobbyLimits;
+  const moneyHint = `${moneyLimits.moneyMin}–${moneyLimits.moneyMax}`;
+  const unitsHint = `${moneyLimits.maxUnitsMin}–${moneyLimits.maxUnitsMax}`;
+  const lobbyNameDefault = `Лобби ${user?.username ?? (ru ? 'Хост' : 'Host')}`;
+  const lobbyName = name.trim() || lobbyNameDefault;
+
+  const lobbyList = (
+    <div className="lobbyList">
+      {lobbies.length === 0 && <div className="dim">{ru ? 'Пока пусто — создай комнату первым' : 'Empty — create the first room'}</div>}
+      {lobbies.map((lobby) => (
+        <div key={lobby.id} className="lobbyRow">
+          <span className="lobbyThumb" title={lobby.mapName}>
+            <MiniMapCanvas map={resolveLobbyMap(lobby.mapId)} />
+          </span>
+          <span className="lobbyName">{lobby.name}</span>
+          <span className="dim">{lobby.mapName} · {lobby.hostName}</span>
+          <button className="menuButton compact" onClick={() => { useGameStore.setState({ onlineNotice: null }); connectOnline(lobby.id); }}>
+            {tr(lang, 'join')} ({lobby.players}/{lobby.maxPlayers})
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+
+  const createForm = (
+    <section className="setupParams">
+      <label className="fieldLabel">
+        {tr(lang, 'mapName')}
+        <input className="fieldInput" value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={lobbyNameDefault} />
+      </label>
+      <label className="fieldLabel">
+        {tr(lang, 'map')}
+        <select className="fieldInput" value={mapId} onChange={(event) => setMapId(event.target.value)}>
+          <optgroup label={ru ? '— Официальные —' : '— Official —'}>
+            {onlineMaps.map((map) => (
+              <option key={map.id} value={map.id}>{map.name}</option>
+            ))}
+          </optgroup>
+          {publicCloudMaps.length > 0 && (
+            <optgroup label={ru ? '— Публичные карты игроков —' : '— Public player maps —'}>
+              {publicCloudMaps.map((entry) => (
+                <option key={entry.id} value={entry.id}>{entry.name}</option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </label>
+      {setup && (
+        <>
+          <label className="fieldLabel">
+            {tr(lang, 'startingMoney')}
+            <input
+              className="fieldInput"
+              type="number"
+              min={moneyLimits.moneyMin}
+              max={moneyLimits.moneyMax}
+              step={100}
+              value={setup.money}
+              onChange={(event) => updateSetup({ money: Math.max(moneyLimits.moneyMin, Math.min(moneyLimits.moneyMax, Number(event.target.value) || moneyLimits.moneyMin)) })}
+            />
+            <span className="fieldHint">{moneyHint}</span>
+          </label>
+          <label className="fieldLabel">
+            {tr(lang, 'maxUnits')}
+            <input
+              className="fieldInput"
+              type="number"
+              min={moneyLimits.maxUnitsMin}
+              max={moneyLimits.maxUnitsMax}
+              value={setup.maxUnits}
+              onChange={(event) => updateSetup({ maxUnits: Math.max(moneyLimits.maxUnitsMin, Math.min(moneyLimits.maxUnitsMax, Math.round(Number(event.target.value) || moneyLimits.maxUnitsMin))) })}
+            />
+            <span className="fieldHint">{unitsHint}</span>
+          </label>
+          <label className="fieldLabel">
+            {ru ? 'Условия победы' : 'Victory'}
+            <span className="victoryControls">
+              <select
+                className="fieldInput victorySelect"
+                value={setup.victoryMode}
+                onChange={(event) => updateSetup({ victoryMode: event.target.value as VictoryMode })}
+              >
+                {victoryOptions.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <input
+                className="fieldInput victoryKills"
+                type="number"
+                min={0}
+                max={30}
+                value={setup.victoryKills}
+                disabled={setup.victoryMode !== 'kings' && setup.victoryMode !== 'both'}
+                onChange={(event) => updateSetup({ victoryKills: Math.max(0, Math.min(30, Math.round(Number(event.target.value) || 0))) })}
+              />
+              <span className="fieldHint">0–30</span>
+            </span>
+          </label>
+        </>
+      )}
+      <label className="fieldLabel">
+        {tr(lang, 'turnTime')}
+        <select className="fieldInput" value={turnSeconds} onChange={(event) => setTurnSeconds(Number(event.target.value))}>
+          {[0, 60, 120, 180, 300].map((seconds) => (
+            <option key={seconds} value={seconds}>{seconds === 0 ? (ru ? 'без таймера' : 'no timer') : `${seconds}s`}</option>
+          ))}
+        </select>
+      </label>
+      <div className="settingsRow">
+        <span title={ru ? 'По истечении таймера юнит завершает ход сам (атака по ближайшей цели, если возможна); когда все походили и купить нечего — ход завершается' : 'On timeout the unit finishes itself (auto-attacks nearest valid target); when all units acted and nothing to buy — the turn ends'}>
+          {ru ? 'Авто-ход по таймауту' : 'Auto-play on timeout'}
+        </span>
+        <Toggle checked={autoTimer} onChange={setAutoTimer} />
+      </div>
+      <button className="menuButton" disabled={busy} onClick={create}>
+        {busy ? '…' : tr(lang, 'createLobby')}
+      </button>
+    </section>
+  );
+
   return (
     <main className="menuShell wide">
       <div className="panel setupPanel onlinePanel">
         <h1 className="panelTitle">{tr(lang, 'onlineLobbies')}</h1>
 
-        <section className="setupParams">
-          <label className="fieldLabel">
-            {tr(lang, 'mapName')}
-            <input className="fieldInput" value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={ru ? 'Название комнаты' : 'Room name'} />
-          </label>
-          <label className="fieldLabel">
-            {tr(lang, 'map')}
-            <select className="fieldInput" value={mapId} onChange={(event) => setMapId(event.target.value)}>
-              <optgroup label={ru ? '— Официальные —' : '— Official —'}>
-                {onlineMaps.map((map) => (
-                  <option key={map.id} value={map.id}>{map.name}</option>
-                ))}
-              </optgroup>
-              {publicCloudMaps.length > 0 && (
-                <optgroup label={ru ? '— Публичные карты игроков —' : '— Public player maps —'}>
-                  {publicCloudMaps.map((entry) => (
-                    <option key={entry.id} value={entry.id}>{entry.name}</option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-          {setup && (
-            <>
-              <label className="fieldLabel">
-                {tr(lang, 'startingMoney')}
-                <input
-                  className="fieldInput"
-                  type="number"
-                  min={siteSettings.lobbyLimits.moneyMin}
-                  max={siteSettings.lobbyLimits.moneyMax}
-                  step={100}
-                  value={setup.money}
-                  onChange={(event) => updateSetup({ money: Math.max(siteSettings.lobbyLimits.moneyMin, Math.min(siteSettings.lobbyLimits.moneyMax, Number(event.target.value) || siteSettings.lobbyLimits.moneyMin)) })}
-                />
-              </label>
-              <label className="fieldLabel">
-                {tr(lang, 'maxUnits')}
-                <input
-                  className="fieldInput"
-                  type="number"
-                  min={siteSettings.lobbyLimits.maxUnitsMin}
-                  max={siteSettings.lobbyLimits.maxUnitsMax}
-                  value={setup.maxUnits}
-                  onChange={(event) => updateSetup({ maxUnits: Math.max(siteSettings.lobbyLimits.maxUnitsMin, Math.min(siteSettings.lobbyLimits.maxUnitsMax, Math.round(Number(event.target.value) || siteSettings.lobbyLimits.maxUnitsMin))) })}
-                />
-              </label>
-              <label className="fieldLabel">
-                {ru ? 'Условия победы' : 'Victory'}
-                <span className="victoryControls">
-                  <select
-                    className="fieldInput victorySelect"
-                    value={setup.victoryMode}
-                    onChange={(event) => updateSetup({ victoryMode: event.target.value as VictoryMode })}
-                  >
-                    {victoryOptions.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                  <input
-                    className="fieldInput victoryKills"
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={setup.victoryKills}
-                    disabled={setup.victoryMode !== 'kings' && setup.victoryMode !== 'both'}
-                    onChange={(event) => updateSetup({ victoryKills: Math.max(0, Math.min(30, Math.round(Number(event.target.value) || 0))) })}
-                  />
-                </span>
-              </label>
-            </>
-          )}
-          <label className="fieldLabel">
-            {tr(lang, 'turnTime')}
-            <select className="fieldInput" value={turnSeconds} onChange={(event) => setTurnSeconds(Number(event.target.value))}>
-              {[0, 60, 120, 180, 300].map((seconds) => (
-                <option key={seconds} value={seconds}>{seconds === 0 ? (ru ? 'без таймера' : 'no timer') : `${seconds}s`}</option>
-              ))}
-            </select>
-          </label>
-          <div className="settingsRow">
-            <span title={ru ? 'По истечении таймера юнит завершает ход сам (атака по ближайшей цели, если возможна); когда все походили и купить нечего — ход завершается' : 'On timeout the unit finishes itself (auto-attacks nearest valid target); when all units acted and nothing to buy — the turn ends'}>
-              {ru ? 'Авто-ход по таймауту' : 'Auto-play on timeout'}
-            </span>
-            <Toggle checked={autoTimer} onChange={setAutoTimer} />
-          </div>
-          <button className="menuButton" disabled={busy} onClick={create}>
-            {busy ? '…' : tr(lang, 'createLobby')}
-          </button>
-        </section>
-
         {onlineNotice && <div className="savedNote">{onlineNotice}</div>}
-        <h3 className="onlineListTitle">{tr(lang, 'onlineLobbies')}</h3>
-        <div className="lobbyList">
-          {lobbies.length === 0 && <div className="dim">{ru ? 'Пока пусто — создай комнату первым' : 'Empty — create the first room'}</div>}
-          {lobbies.map((lobby) => (
-            <div key={lobby.id} className="lobbyRow">
-              <span className="lobbyThumb" title={lobby.mapName}>
-                <MiniMapCanvas map={resolveLobbyMap(lobby.mapId)} />
-              </span>
-              <span className="lobbyName">{lobby.name}</span>
-              <span className="dim">{lobby.mapName} · {lobby.hostName}</span>
-              <button className="menuButton compact" onClick={() => { useGameStore.setState({ onlineNotice: null }); connectOnline(lobby.id); }}>
-                {tr(lang, 'join')} ({lobby.players}/{lobby.maxPlayers})
-              </button>
-            </div>
-          ))}
+        <div className="lobbyListScroll">
+          {lobbyList}
         </div>
+
+        <button className="menuButton createLobbyBtn" disabled={busy} onClick={() => setCreateOpen(true)}>
+          {tr(lang, 'createLobby')}
+        </button>
+
+        {createOpen && (
+          <div className="modalBackdrop" onClick={() => setCreateOpen(false)}>
+            <div className="panel createLobbyModal" onClick={(event) => event.stopPropagation()}>
+              <h2 className="panelTitle">{tr(lang, 'createLobby')}</h2>
+              {createForm}
+              <div className="modalControls">
+                <button className="menuButton secondary" onClick={() => setCreateOpen(false)}>{tr(lang, 'back')}</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="modalControls">
           <button className="menuButton secondary" onClick={() => setScreen('menu')}>{tr(lang, 'back')}</button>

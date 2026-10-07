@@ -502,7 +502,13 @@ export class MatchRoom extends DurableObject {
     if (!this.config) return;
     this.broadcast({
       t: 'lobbyState',
-      players: this.players.map((player) => ({ uid: player.uid, name: player.name, faction: player.faction, ready: player.faction >= 0 })),
+      players: this.players.map((player) => ({
+        uid: player.uid,
+        name: player.name,
+        faction: player.faction,
+        ready: player.faction >= 0,
+        connected: this.ctx.getWebSockets(`uid:${player.uid}`).length > 0,
+      })),
       config: {
         mapId: this.config.mapId,
         mapName: this.mapName(),
@@ -525,7 +531,13 @@ export class MatchRoom extends DurableObject {
       seatFaction: seat?.faction ?? null,
       phase: this.phase,
       hostUid: this.hostUid,
-      players: this.players.map((player) => ({ uid: player.uid, name: player.name, faction: player.faction, ready: player.faction >= 0 })),
+      players: this.players.map((player) => ({
+        uid: player.uid,
+        name: player.name,
+        faction: player.faction,
+        ready: player.faction >= 0,
+        connected: this.ctx.getWebSockets(`uid:${player.uid}`).length > 0,
+      })),
       config: {
         mapId: this.config.mapId,
         mapName: this.mapName(),
