@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import FloatingChat from './FloatingChat';
 import { CanvasRenderer } from '@trs/renderer';
 import { useGameStore } from '@/lib/gameStore';
 import Hud from './Hud';
@@ -381,6 +382,7 @@ export default function GameScreen() {
   return (
     <div className="gameShell">
       <Hud />
+      <FloatingChat />
       <div className="canvasArea">
         <div ref={hostRef} className="canvasHost" />
         <div className="mapSideControls">

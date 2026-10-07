@@ -91,12 +91,23 @@ export interface OnlineConfig {
   autoTimer?: boolean;
 }
 
+export interface ChatMessage {
+  from: string;
+  text: string;
+  at: number;
+  mine: boolean;
+}
+
 export interface OnlineSession {
   ws: WebSocket | null;
   matchId: string;
   uid?: string;
   status: 'connecting' | 'lobby' | 'running' | 'finished' | 'error';
   error: string;
+  chat: ChatMessage[];
+  chatOpen: boolean;
+  chatUnread: number;
+  chatBannedUntil: number | null;
   seatFaction: number | null;
   hostUid: string;
   players: OnlinePlayer[];
@@ -235,6 +246,8 @@ interface GameStoreState {
   connectOnline(matchId: string): Promise<void>;
   disconnectOnline(): void;
   sendIntent(kind: string, params?: Record<string, number | undefined>): void;
+  toggleChat(open?: boolean): void;
+  sendChat(text: string): void;
   aiFactions: number[];
   aiBusy: boolean;
   aiFocusUnitId: number | null;
@@ -555,6 +568,27 @@ function handleServerMessage(message: Record<string, unknown>): void {  const st
   if (type === 'pong') {
     const ts = Number(message.ts ?? 0);
     if (ts) useGameStore.setState({ onlinePing: Date.now() - ts });
+    return;
+  }
+
+  if (type === 'chat') {
+    const current = useGameStore.getState().online;
+    if (!current) return;
+    const entry = {
+      from: String(message.from ?? '?').slice(0, 24),
+      text: String(message.text ?? '').slice(0, 200),
+      at: Date.now(),
+      mine: message.from === current.players.find((p) => p.uid === current.uid)?.name,
+    };
+    const chat = [...current.chat, entry].slice(-60);
+    useGameStore.setState({ online: { ...current, chat, chatUnread: current.chatOpen ? 0 : current.chatUnread + 1 } });
+    return;
+  }
+
+  if (type === 'chatError') {
+    const current = useGameStore.getState().online;
+    if (!current) return;
+    useGameStore.setState({ online: { ...current, chatBannedUntil: Number(message.until ?? Date.now() + 60000) } });
     return;
   }
 
@@ -957,6 +991,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       matchId,
       status: 'connecting',
       error: '',
+      chat: [],
+      chatOpen: false,
+      chatUnread: 0,
+      chatBannedUntil: null,
       seatFaction: null,
       hostUid: '',
       players: [],
@@ -1033,6 +1071,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const { online } = get();
     if (!online?.ws || online.ws.readyState !== WebSocket.OPEN) return;
     online.ws.send(JSON.stringify({ t: 'intent', kind, ...params }));
+  },
+
+  toggleChat(open) {
+    const { online } = get();
+    if (!online) return;
+    const next = typeof open === 'boolean' ? open : !online.chatOpen;
+    set({ online: { ...online, chatOpen: next, chatUnread: next ? 0 : online.chatUnread } });
+  },
+
+  sendChat(text) {
+    const { online } = get();
+    const trimmed = text.trim().slice(0, 200);
+    if (!online || !trimmed) return;
+    if (online.chatBannedUntil && online.chatBannedUntil > Date.now()) return;
+    if (!online.ws || online.ws.readyState !== WebSocket.OPEN) return;
+    online.ws.send(JSON.stringify({ t: 'chat', text: trimmed }));
   },
 
   aiFactions: [],
@@ -1252,6 +1306,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       selectedTile: 17,
       selectedUnitType: 0,
       brushMode: 'tile',
+      brushSize: 1,
     };
     get().saveUserMapFromEditor(editorState);
   },

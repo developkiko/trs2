@@ -32,6 +32,8 @@ export async function POST(request: Request) {
     body = null;
   }
 
+  let chatBannedUntilMs = 0;
+
   if (isDbConfigured()) {
     const session = await auth();
     if (!session?.user?.name) {
@@ -42,13 +44,18 @@ export async function POST(request: Request) {
       const { ensureProfileColumns } = await import('@/lib/social');
       await ensureProfileColumns();
       const check = await import('drizzle-orm').then((orm) =>
-        db().execute<{ lobby_ban_until: string | null }>(
-          orm.sql`select lobby_ban_until::text as lobby_ban_until from users where id = ${session.user.id} limit 1`,
+        db().execute<{ lobby_ban_until: string | null; chat_ban_until: string | null }>(
+          orm.sql`select lobby_ban_until::text as lobby_ban_until, chat_ban_until::text as chat_ban_until from users where id = ${session.user.id} limit 1`,
         ),
       );
       const until = check.rows[0]?.lobby_ban_until ?? null;
       if (until && new Date(until) > new Date()) {
         return NextResponse.json({ error: 'lobby-banned', until }, { status: 403 });
+      }
+      const chatUntil = check.rows[0]?.chat_ban_until ?? null;
+      if (chatUntil && new Date(chatUntil) > new Date()) {
+        // soft-ban rides in the token as a claim; the worker enforces it on chat sends
+        chatBannedUntilMs = new Date(chatUntil).getTime();
       }
     } catch {
       // gate is best-effort: missing schema means no ban exists
@@ -59,6 +66,7 @@ export async function POST(request: Request) {
         name: session.user.name,
         role: session.user.role ?? 'user',
         exp: Math.floor(Date.now() / 1000) + 3600,
+        ...(chatBannedUntilMs ? { cb: chatBannedUntilMs } : {}),
       },
       secret,
     );

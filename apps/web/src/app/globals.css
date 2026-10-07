@@ -2724,6 +2724,12 @@ svg {
   pointer-events: none;
 }
 
+.menuButton.toggledOn {
+  border-color: rgba(255, 215, 0, 0.8);
+  color: var(--gold-bright, #ffd700);
+  box-shadow: inset 0 0 0 1px rgba(255, 215, 0, 0.35);
+}
+
 .pagerRow {
   display: flex;
   gap: 8px;
@@ -2731,3 +2737,81 @@ svg {
   justify-content: center;
   margin-top: 10px;
 }
+
+/* ---- floating chat ---- */
+.chatFab {
+  position: fixed;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(210, 180, 110, 0.4);
+  background: rgba(20, 24, 30, 0.92);
+  color: var(--parchment, #e8d9b0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 60;
+}
+.chatFabBadge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #c0392b;
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-weight: 700;
+}
+.chatPanel {
+  position: fixed;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  width: min(320px, calc(100vw - 28px));
+  height: min(380px, 60vh);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(210, 180, 110, 0.4);
+  background: rgba(16, 20, 26, 0.96);
+  z-index: 60;
+}
+.chatPanelHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+  color: var(--parchment, #e8d9b0);
+}
+.chatList {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  padding-right: 2px;
+}
+.chatMsg { color: #cfd6dd; overflow-wrap: anywhere; }
+.chatMsg.mine { color: #f0dfae; }
+.chatFrom { font-weight: 700; color: var(--gold, #d2b46e); }
+.chatBanNote {
+  font-size: 12px;
+  color: #e88;
+  padding: 4px 2px;
+}
+.chatInputRow {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.chatInputRow .fieldInput { flex: 1; min-width: 0; }

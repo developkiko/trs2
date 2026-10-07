@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import FloatingChat from './FloatingChat';
 import type { LobbyEntry } from '@trs/shared';
 import Toggle from '@/components/ui/Toggle';
 import { tr, useGameStore, type OnlinePlayer, type VictoryMode } from '@/lib/gameStore';
@@ -372,6 +373,7 @@ export default function OnlineScreen() {
           <button className="menuButton secondary" onClick={() => setScreen('menu')}>{tr(lang, 'back')}</button>
         </div>
       </div>
+      <FloatingChat />
     </main>
   );
 }

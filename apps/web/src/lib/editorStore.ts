@@ -30,6 +30,7 @@ export interface EditorState {
   selectedTile: number;
   selectedUnitType: number;
   brushMode: 'tile' | 'unit';
+  brushSize: 1 | 2;
   savedAt?: number;
   // cloud-only metadata (never persisted to localStorage — only user: maps are)
   cloudMine?: boolean;
@@ -97,9 +98,33 @@ function snapshotOf(editor: EditorState): EditorSnapshot {
 const HISTORY_LIMIT = 100;
 const STROKE_COALESCE_MS = 500;
 
+export interface EditorSelection {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface EditorClipboard {
+  w: number;
+  h: number;
+  tiles: number[];
+  caps: number[];
+  units: EditorUnit[];
+}
+
 interface EditorStoreState {
   editor: EditorState | null;
   dirty: boolean;
+  selection: EditorSelection | null;
+  clipboard: EditorClipboard | null;
+  pasteArmed: boolean;
+  setBrushSize(size: 1 | 2): void;
+  setSelection(rect: EditorSelection | null): void;
+  copySelection(): { w: number; h: number } | null;
+  armPaste(): boolean;
+  cancelSelectTools(): void;
+  pasteAt(x: number, y: number): boolean;
   undoStack: EditorSnapshot[];
   redoStack: EditorSnapshot[];
   lastHistoryAt: number;
@@ -137,6 +162,7 @@ function blankState(): EditorState {
     selectedTile: 17,
     selectedUnitType: 0,
     brushMode: 'tile',
+    brushSize: 1,
   };
 }
 
@@ -146,6 +172,95 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   undoStack: [],
   redoStack: [],
   lastHistoryAt: 0,
+  selection: null,
+  clipboard: null,
+  pasteArmed: false,
+
+  setBrushSize(size) {
+    const { editor } = get();
+    if (!editor) return;
+    set({ editor: { ...editor, brushSize: size } });
+  },
+
+  setSelection(rect) {
+    set({ selection: rect });
+  },
+
+  copySelection() {
+    const { editor, selection } = get();
+    if (!editor || !selection) return null;
+    const x0 = Math.max(0, Math.min(selection.x0, selection.x1));
+    const x1 = Math.min(editor.width - 1, Math.max(selection.x0, selection.x1));
+    const y0 = Math.max(0, Math.min(selection.y0, selection.y1));
+    const y1 = Math.min(editor.height - 1, Math.max(selection.y0, selection.y1));
+    const w = x1 - x0 + 1;
+    const h = y1 - y0 + 1;
+    if (w < 1 || h < 1) return null;
+    const tiles: number[] = [];
+    const caps: number[] = [];
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        const i = index(x, y, editor.width);
+        tiles.push(editor.tiles[i]);
+        caps.push(editor.caps[i]);
+      }
+    }
+    const units = editor.units
+      .filter((unit) => unit.x >= x0 && unit.x <= x1 && unit.y >= y0 && unit.y <= y1)
+      .map((unit) => ({ ...unit, x: unit.x - x0, y: unit.y - y0 }));
+    const clipboard = { w, h, tiles, caps, units };
+    set({ clipboard, pasteArmed: false });
+    return { w, h };
+  },
+
+  armPaste() {
+    const { clipboard } = get();
+    if (!clipboard) return false;
+    set({ pasteArmed: true });
+    return true;
+  },
+
+  cancelSelectTools() {
+    set({ selection: null, pasteArmed: false });
+  },
+
+  pasteAt(x, y) {
+    const { editor, clipboard } = get();
+    if (!editor || !clipboard) return false;
+    // a paste is one discrete undo step (ignore stroke coalescing)
+    const { undoStack } = get();
+    set({
+      undoStack: [...undoStack.slice(-HISTORY_LIMIT + 1), snapshotOf(editor)],
+      redoStack: [],
+      lastHistoryAt: 0,
+    });
+    const tiles = [...editor.tiles];
+    const caps = [...editor.caps];
+    let units = [...editor.units];
+    for (let dy = 0; dy < clipboard.h; dy += 1) {
+      for (let dx = 0; dx < clipboard.w; dx += 1) {
+        const tx = x + dx;
+        const ty = y + dy;
+        if (tx < 0 || ty < 0 || tx >= editor.width || ty >= editor.height) continue;
+        const si = dy * clipboard.w + dx;
+        const ti = index(tx, ty, editor.width);
+        if (tileTypeOfEditor(tiles[ti]) === 9 && ty > 0) caps[index(tx, ty - 1, editor.width)] = 0;
+        tiles[ti] = clipboard.tiles[si];
+        caps[ti] = clipboard.caps[si];
+        if (tileTypeOfEditor(clipboard.tiles[si]) === 9 && ty > 0) caps[index(tx, ty - 1, editor.width)] = 99;
+      }
+    }
+    // buffer units land on their relative spots; targets inside the paste area are replaced
+    for (const unit of clipboard.units) {
+      const tx = x + unit.x;
+      const ty = y + unit.y;
+      if (tx < 0 || ty < 0 || tx >= editor.width || ty >= editor.height) continue;
+      units = units.filter((existing) => !(existing.x === tx && existing.y === ty));
+      units.push({ ...unit, x: tx, y: ty });
+    }
+    set({ editor: { ...editor, tiles, caps, units }, dirty: true });
+    return true;
+  },
 
   pushHistory() {
     const { editor, undoStack, lastHistoryAt } = get();
@@ -208,6 +323,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       selectedTile: 17,
       selectedUnitType: 0,
       brushMode: 'tile',
+    brushSize: 1,
     };
     // rebuild castle caps from castle tiles
     for (let y = 1; y < state.height; y += 1) {
@@ -237,6 +353,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       selectedTile: 17,
       selectedUnitType: 0,
       brushMode: 'tile',
+      brushSize: 1,
       cloudMine: opts?.mine,
       cloudVisibility: opts?.visibility,
     };
@@ -314,17 +431,35 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     const tiles = [...editor.tiles];
     const caps = [...editor.caps];
     let units = [...editor.units];
-    const i = index(x, y, width);
+    // the 2x2 brush applies to tiles only; units are always placed singly
+    const size = editor.brushMode === 'tile' && editor.brushSize === 2 ? 2 : 1;
+    const cells: Array<{ x: number; y: number }> = [];
+    for (let dy = 0; dy < size; dy += 1) {
+      for (let dx = 0; dx < size; dx += 1) {
+        const cx = x + dx;
+        const cy = y + dy;
+        if (cx < editor.width && cy < editor.height) cells.push({ x: cx, y: cy });
+      }
+    }
 
     if (erase) {
-      // right-click: remove unit first, otherwise reset tile to snow
-      const hasUnit = units.some((unit) => unit.x === x && unit.y === y);
-      if (hasUnit) {
-        units = units.filter((unit) => !(unit.x === x && unit.y === y));
+      // right-click: remove units first, otherwise reset tiles to snow
+      let removedUnit = false;
+      for (const cell of cells) {
+        if (units.some((unit) => unit.x === cell.x && unit.y === cell.y)) {
+          removedUnit = true;
+          break;
+        }
+      }
+      if (removedUnit) {
+        units = units.filter((unit) => !cells.some((cell) => cell.x === unit.x && cell.y === unit.y));
       } else {
-        if (tileTypeOfEditor(tiles[i]) === 9 && y > 0) caps[index(x, y - 1, width)] = 0;
-        tiles[i] = 17;
-        units = units.filter((unit) => !(unit.x === x && unit.y === y));
+        for (const cell of cells) {
+          const i = index(cell.x, cell.y, width);
+          if (tileTypeOfEditor(tiles[i]) === 9 && cell.y > 0) caps[index(cell.x, cell.y - 1, width)] = 0;
+          tiles[i] = 17;
+        }
+        units = units.filter((unit) => !cells.some((cell) => cell.x === unit.x && cell.y === unit.y));
       }
       set({ editor: { ...editor, tiles, caps, units }, dirty: true });
       return;
@@ -332,6 +467,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
 
     if (editor.brushMode === 'unit') {
       // place/toggle unit (not on colored castles: kings are auto-locked there)
+      const i = index(x, y, width);
       const tile = tiles[i];
       const isColoredCastle = tileTypeOfEditor(tile) === 9 && editorOwner(tile) >= 0;
       if (isColoredCastle) return;
@@ -354,18 +490,21 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
         ? customCastleTile(editor.selectedFaction)
         : raw;
 
-    // maintain caps (castle tops)
-    if (tileTypeOfEditor(tiles[i]) === 9 && y > 0) caps[index(x, y - 1, width)] = 0;
-    tiles[i] = tile;
-    if (tileTypeOfEditor(tile) === 9 && y > 0) caps[index(x, y - 1, width)] = 99;
+    for (const cell of cells) {
+      const i = index(cell.x, cell.y, width);
+      // maintain caps (castle tops)
+      if (tileTypeOfEditor(tiles[i]) === 9 && cell.y > 0) caps[index(cell.x, cell.y - 1, width)] = 0;
+      tiles[i] = tile;
+      if (tileTypeOfEditor(tile) === 9 && cell.y > 0) caps[index(cell.x, cell.y - 1, width)] = 99;
 
-    // colored castle auto-places a locked king; other placements clear it
-    const owner = editorOwner(tile);
-    if (tileTypeOfEditor(tile) === 9 && owner >= 0) {
-      units = units.filter((unit) => !(unit.x === x && unit.y === y));
-      units.push({ type: 9, faction: owner + 1, x, y, locked: true });
-    } else {
-      units = units.filter((unit) => !(unit.x === x && unit.y === y && unit.locked));
+      // colored castle auto-places a locked king; other placements clear it
+      const owner = editorOwner(tile);
+      if (tileTypeOfEditor(tile) === 9 && owner >= 0) {
+        units = units.filter((unit) => !(unit.x === cell.x && unit.y === cell.y));
+        units.push({ type: 9, faction: owner + 1, x: cell.x, y: cell.y, locked: true });
+      } else {
+        units = units.filter((unit) => !(unit.x === cell.x && unit.y === cell.y && unit.locked));
+      }
     }
 
     set({ editor: { ...editor, tiles, caps, units }, dirty: true });

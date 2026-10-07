@@ -62,6 +62,18 @@ export default function EditorScreen() {
   const selectUnit = useEditorStore((state) => state.selectUnit);
   const paint = useEditorStore((state) => state.paint);
   const undo = useEditorStore((state) => state.undo);
+  const selection = useEditorStore((state) => state.selection);
+  const setSelection = useEditorStore((state) => state.setSelection);
+  const clipboard = useEditorStore((state) => state.clipboard);
+  const pasteArmed = useEditorStore((state) => state.pasteArmed);
+  const setBrushSize = useEditorStore((state) => state.setBrushSize);
+  const copySelection = useEditorStore((state) => state.copySelection);
+  const armPaste = useEditorStore((state) => state.armPaste);
+  const cancelSelectTools = useEditorStore((state) => state.cancelSelectTools);
+  const pasteAt = useEditorStore((state) => state.pasteAt);
+  const [selectMode, setSelectMode] = useState(false);
+  const dragSelecting = useRef(false);
+  const [copiedFlash, setCopiedFlash] = useState('');
   const redo = useEditorStore((state) => state.redo);
   const undoDepth = useEditorStore((state) => state.undoStack.length);
   const redoDepth = useEditorStore((state) => state.redoStack.length);
@@ -74,6 +86,13 @@ export default function EditorScreen() {
   useEffect(() => {
     if (!editor) return;
     const onKey = (event: KeyboardEvent) => {
+      const inInput = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement;
+      if (event.key === 'Escape') {
+        useEditorStore.getState().cancelSelectTools();
+        setSelectMode(false);
+        return;
+      }
+      if (inInput) return;
       if (!(event.ctrlKey || event.metaKey)) return;
       const key = event.key.toLowerCase();
       if (key === 'z' && !event.shiftKey) {
@@ -82,6 +101,14 @@ export default function EditorScreen() {
       } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
         event.preventDefault();
         useEditorStore.getState().redo();
+      } else if (key === 'c') {
+        event.preventDefault();
+        const size = useEditorStore.getState().copySelection();
+        if (size) setCopiedFlash(`${size.w}×${size.h}`);
+        setTimeout(() => setCopiedFlash(''), 1500);
+      } else if (key === 'v') {
+        event.preventDefault();
+        useEditorStore.getState().armPaste();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -164,8 +191,32 @@ export default function EditorScreen() {
       ctx.stroke();
     }
 
+    // selection rectangle
+    if (selection) {
+      const sx = Math.min(selection.x0, selection.x1);
+      const sy = Math.min(selection.y0, selection.y1);
+      const sw = Math.abs(selection.x1 - selection.x0) + 1;
+      const sh = Math.abs(selection.y1 - selection.y0) + 1;
+      ctx.strokeStyle = 'rgba(120, 200, 255, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(sx * TILE_SIZE + 1, sy * TILE_SIZE + 1, sw * TILE_SIZE - 2, sh * TILE_SIZE - 2);
+      ctx.setLineDash([]);
+    }
+
+    // paste ghost
+    if (pasteArmed && clipboard && hover) {
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = 'rgba(255, 215, 0, 0.25)';
+      ctx.fillRect(hover.x * TILE_SIZE, hover.y * TILE_SIZE, clipboard.w * TILE_SIZE, clipboard.h * TILE_SIZE);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(255, 215, 0, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(hover.x * TILE_SIZE + 1, hover.y * TILE_SIZE + 1, clipboard.w * TILE_SIZE - 2, clipboard.h * TILE_SIZE - 2);
+    }
+
     // hover brush preview
-    if (hover) {
+    if (hover && !pasteArmed) {
       ctx.globalAlpha = 0.5;
       if (editor.brushMode === 'tile') {
         const resolved = editor.selectedTile === 100
@@ -183,7 +234,7 @@ export default function EditorScreen() {
       ctx.lineWidth = 2;
       ctx.strokeRect(hover.x * TILE_SIZE + 1, hover.y * TILE_SIZE + 1, TILE_SIZE - 2, TILE_SIZE - 2);
     }
-  }, [editor, assets, hover]);
+  }, [editor, assets, hover, selection, pasteArmed, clipboard]);
 
   if (!editor || !assets) return null;
 
@@ -202,6 +253,28 @@ export default function EditorScreen() {
     if (readOnly) return;
     const tile = tileFromPointer(event);
     if (!tile) return;
+    const store = useEditorStore.getState();
+    if (event.button === 2 || event.buttons === 2) {
+      if (store.pasteArmed || store.selection) {
+        store.cancelSelectTools();
+        setSelectMode(false);
+        return;
+      }
+    }
+    if (selectMode) {
+      dragSelecting.current = true;
+      store.setSelection({ x0: tile.x, y0: tile.y, x1: tile.x, y1: tile.y });
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // pointer capture is best-effort
+      }
+      return;
+    }
+    if (store.pasteArmed && event.button !== 2 && event.buttons !== 2) {
+      store.pasteAt(tile.x, tile.y);
+      return;
+    }
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -219,11 +292,17 @@ export default function EditorScreen() {
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const tile = tileFromPointer(event);
     setHover(tile);
+    if (selectMode && dragSelecting.current && tile) {
+      const current = useEditorStore.getState().selection;
+      if (current) setSelection({ ...current, x1: tile.x, y1: tile.y });
+      return;
+    }
     if (painting.current && tile && event.buttons !== 2) paint(tile.x, tile.y, false);
   };
 
   const stopPainting = () => {
     painting.current = false;
+    dragSelecting.current = false;
   };
 
   const loadSelected = (value: string) => {
@@ -433,6 +512,39 @@ export default function EditorScreen() {
                 title={lang === 'ru' ? 'Вернуть (Ctrl+Y / Ctrl+Shift+Z)' : 'Redo (Ctrl+Y / Ctrl+Shift+Z)'}
                 onClick={() => redo()}
               >↷</button>
+              <button
+                className={`menuButton compact${editor.brushSize === 2 ? ' toggledOn' : ''}`}
+                disabled={readOnly}
+                title={lang === 'ru' ? 'Кисть 2×2 (тайлы)' : '2×2 brush (tiles)'}
+                onClick={() => setBrushSize(editor.brushSize === 2 ? 1 : 2)}
+              >2×2</button>
+              <button
+                className={`menuButton compact${selectMode ? ' toggledOn' : ''}`}
+                disabled={readOnly}
+                title={lang === 'ru' ? 'Выделить область (потом Ctrl+C)' : 'Select area (then Ctrl+C)'}
+                onClick={() => { setSelectMode((v) => !v); cancelSelectTools(); }}
+              >□</button>
+              <button
+                className="menuButton compact"
+                disabled={readOnly || !selection}
+                title={lang === 'ru' ? 'Копировать выделенное (Ctrl+C)' : 'Copy selection (Ctrl+C)'}
+                onClick={() => {
+                  const size = copySelection();
+                  if (size) setCopiedFlash(`${size.w}×${size.h}`);
+                  setTimeout(() => setCopiedFlash(''), 1500);
+                }}
+              >⧉→</button>
+              <button
+                className={`menuButton compact${pasteArmed ? ' toggledOn' : ''}`}
+                disabled={readOnly || !clipboard}
+                title={clipboard
+                  ? (pasteArmed
+                    ? (lang === 'ru' ? `Вставка включена — кликни по полю (${clipboard.w}×${clipboard.h}), Esc — отмена` : `Paste armed — click the field (${clipboard.w}×${clipboard.h}), Esc to cancel`)
+                    : (lang === 'ru' ? `Вставить ${clipboard.w}×${clipboard.h} (Ctrl+V), затем кликни по полю` : `Paste ${clipboard.w}×${clipboard.h} (Ctrl+V), then click the field`))
+                  : (lang === 'ru' ? 'Сначала скопируй область' : 'Copy an area first')}
+                onClick={() => armPaste()}
+              >⧉←</button>
+              {copiedFlash && <span className="dim">{copiedFlash}</span>}
               <button className="menuButton compact" onClick={save} disabled={readOnly || (!dirty && editor.mapId !== 'new')}>{tr(lang, 'save')}</button>
             </>
           )}

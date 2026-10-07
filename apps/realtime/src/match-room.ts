@@ -38,6 +38,8 @@ interface StoredState {
 interface WsMeta {
   uid: string;
   name: string;
+  /** chat-banned until (epoch ms), minted into the token by the web */
+  chatBannedUntil?: number;
 }
 
 const MAX_SEATS = 2;
@@ -46,6 +48,7 @@ export class MatchRoom extends DurableObject {
   private config: RoomConfig | null = null;
   private players: SeatPlayer[] = [];
   private hostUid = '';
+  private lastChatAt = new Map<string, number>();
   private phase: 'lobby' | 'running' | 'finished' = 'lobby';
   private engine: GameEngine | null = null;
   private lastLobbyHeartbeat = 0;
@@ -93,7 +96,11 @@ export class MatchRoom extends DurableObject {
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-    const meta: WsMeta = { uid: payload.uid, name: payload.name };
+    const meta: WsMeta = {
+      uid: payload.uid,
+      name: payload.name,
+      chatBannedUntil: typeof payload.cb === 'number' ? payload.cb : undefined,
+    };
     this.ctx.acceptWebSocket(server, [`uid:${payload.uid}`]);
     // stash identity for hibernation-resumed sockets
     server.serializeAttachment(meta);
@@ -129,7 +136,15 @@ export class MatchRoom extends DurableObject {
       return;
     }
     if (type === 'chat') {
-      const text = String(message.text ?? '').slice(0, 300);
+      const now = Date.now();
+      if (meta.chatBannedUntil && meta.chatBannedUntil > now) {
+        this.sendTo(ws, { t: 'chatError', code: 'chat-banned', until: meta.chatBannedUntil });
+        return;
+      }
+      const last = this.lastChatAt.get(meta.uid) ?? 0;
+      if (now - last < 700) return; // simple flood guard
+      this.lastChatAt.set(meta.uid, now);
+      const text = String(message.text ?? '').slice(0, 200).trim();
       if (!text) return;
       this.broadcast({ t: 'chat', from: meta.name, text });
       return;

@@ -29,6 +29,8 @@ export interface TokenPayload {
   name: string;
   role: string;
   exp: number;
+  /** chat-banned until this epoch ms (optional claim minted by the web) */
+  cb?: number;
 }
 
 export async function verifyToken(token: string, secret: string): Promise<TokenPayload | null> {
