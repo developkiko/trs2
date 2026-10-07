@@ -33,3 +33,7 @@ dist/
 .vercel
 .env*
 bot.txt
+
+# Original AE2RM decompiled sources & jar — reference only, never in the repo
+/AE2RM/
+/AE2RM-main.zip
