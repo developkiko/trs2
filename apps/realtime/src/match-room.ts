@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { GameEngine, Rng, planSingleUnitStep } from '@trs/engine';
+import { DEFAULT_RULES, GameEngine, Rng, planSingleUnitStep } from '@trs/engine';
 import type { AiStep, EngineResult } from '@trs/engine';
 import { snapshotToWire, wireToSnapshot, type WireSnapshot } from '@trs/shared';
 import { decodeInlineMap, getMap, getTileset, getUnitDataByType, gameData, type InlineMap } from './data';
@@ -245,14 +245,15 @@ export class MatchRoom extends DurableObject {
     if (!this.engine || this.phase !== 'running' || !this.config) return;
 
     if (this.perUnitTimer()) {
-      // per-unit auto play: finish one unit (auto-attack nearest valid), or
-      // end the turn when every unit acted and nothing can be bought
+      // per-unit auto play: finish one unit (auto-attack nearest valid), and
+      // end the turn once every unit has acted. Never gate on `canBuyAny`:
+      // auto-play does not purchase, so that gate stalled the match forever.
       const faction = this.engine.currentFaction;
       const rng = new Rng(Math.floor(Math.random() * 2 ** 31));
       const step = planSingleUnitStep(this.engine, faction, rng);
       if (step) {
         await this.applyStep(step);
-      } else if (!this.engine.canBuyAny(faction)) {
+      } else {
         const result = this.engine.endTurn();
         if (result.ok) {
           await this.pushUpdate(result);
@@ -290,6 +291,7 @@ export class MatchRoom extends DurableObject {
         case 'move': result = this.engine.moveUnit(intent.unitId!, intent.x!, intent.y!); break;
         case 'attack': result = this.engine.attack(intent.unitId!, intent.targetId!); break;
         case 'siege': result = this.engine.siege(intent.unitId!, intent.x!, intent.y!); break;
+        case 'capture': result = this.engine.capture(intent.unitId!); break;
         case 'wait': result = this.engine.waitUnit(intent.unitId!); break;
         case 'raiseSkeleton': result = this.engine.raiseSkeleton(intent.unitId!); break;
         default: break;
@@ -590,6 +592,18 @@ export class MatchRoom extends DurableObject {
       if (stored.snapshot) {
         const deps = { tileset: getTileset(), unitDataByType: getUnitDataByType() };
         const restored = wireToSnapshot(stored.snapshot);
+        // Snapshots persisted before `rules` existed: fall back to the room
+        // config so a custom unit cap survives a DO eviction/restart.
+        if (!restored.rules) {
+          restored.rules = {
+            money: stored.config.money,
+            maxUnits: stored.config.maxUnits,
+            graveTurns: DEFAULT_RULES.graveTurns,
+            maxGraves: DEFAULT_RULES.maxGraves,
+            maxUnitLevel: DEFAULT_RULES.maxUnitLevel,
+            seed: 1,
+          };
+        }
         this.engine = GameEngine.fromSnapshot(
           { ...restored, kingKills: restored.kingKills ?? Array.from({ length: 6 }, () => 0), victory: restored.victory ?? null },
           deps,

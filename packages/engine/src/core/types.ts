@@ -63,6 +63,16 @@ export interface EngineDeps {
   unitDataByType: Record<number, UnitData>;
 }
 
+/** Resolved match rules (defaults applied). Travels with every snapshot. */
+export interface GameRules {
+  money: number;
+  maxUnits: number;
+  graveTurns: number;
+  maxGraves: number;
+  maxUnitLevel: number;
+  seed: number;
+}
+
 export interface EngineOptions extends EngineDeps {
   map: { width: number; height: number; tiles: Uint8Array; units: Array<{ type: number; faction: number; x: number; y: number }> };
   setup: EngineSetup;
@@ -118,6 +128,8 @@ export interface PublicState {
   winnerFactions: number[];
   rngState: number;
   nextUnitId: number;
+  /** Match rules; optional for old snapshots (defaults are used then). */
+  rules?: GameRules;
 }
 
 export interface ReachableResult {
@@ -125,13 +137,9 @@ export interface ReachableResult {
   cost: number[][];
 }
 
-export function getLevelBonus(level: number): { attack: number; defence: number; hp: number } {
-  return { attack: level - 1, defence: level - 1, hp: (level - 1) * 5 };
-}
-
 export const DEFAULT_RULES = {
   money: 1000,
-  maxUnits: 50,
+  maxUnits: 20,
   graveTurns: 3,
   maxGraves: 16,
   maxUnitLevel: 25,

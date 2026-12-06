@@ -68,6 +68,12 @@ node apps/web/scripts/gen-movelab.cjs   # + прогнать packages/engine tes
   и своих зданиях; враги блокируют тайлы всем (даже wyvern); кристалл: горы непроходимы, вода полная цена,
   атаковать не может, но разрушаем; захват: деревни/руины — бит 3, замки — бит 4; катапульта рушит только
   чужие деревни (тип 8), не замки и не нейтральные руины.
+- **Захват/осада/снапшоты (2026-12-06)**: авто-захвата в `endTurn` НЕТ — только явный `capture()`
+  (кнопка «Захват»; ИИ шлёт intent `capture`). Катапульта после движения не бьёт и не осаждает
+  (`moved && STATIONARY` guard в `attack`/`siege`/`getAttackTargets`/`getSiegeTargets`/`canSiegeTile`).
+  `rules` входят в `PublicState`/`WireSnapshot` и переживают save/load и DO-restore (старые сейвы —
+  fallback из setup/config); HUD читает `engine.rules.maxUnits`, дефолт 20. Покупка спавнит на замке
+  или первой свободной из 8 смежных клеток (без BFS). Автотаймер онлайна не ждёт `canBuyAny`.
 - **Воркер не автодеплоится.** Забыл `wrangler deploy` → в проде старый онлайн-код при новом вебе.
   Локальный запуск воркера: `.dev.vars` (gitignored) с `REALTIME_SECRET=trs-dev-secret-change-me`
   или `--var REALTIME_SECRET:...` — без него любой POST → 500 (пустой HMAC-ключ).

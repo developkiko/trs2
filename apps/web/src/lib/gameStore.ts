@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import { AssetManager } from '@trs/renderer';
-import { GameEngine, ABILITY, planAiTurn, Rng, type AiStep } from '@trs/engine';
+import { GameEngine, ABILITY, planAiTurn, Rng, DEFAULT_RULES, type AiStep } from '@trs/engine';
 import type { EngineUnit, GameEvent, Grave } from '@trs/engine';
 import { snapshotToWire, wireToSnapshot, DEFAULT_SITE_SETTINGS, sanitizeSiteSettings, type SiteSettings } from '@trs/shared';
 import {
@@ -341,6 +341,14 @@ function applyAiIntent(intent: AiStep[number]): void {
     }
     case 'siege': {
       const result = engine.siege(intent.unitId!, intent.x!, intent.y!);
+      if (result.ok) {
+        store.map?.tiles.set(engine.tiles);
+        store.syncFromEngine(result.events);
+      }
+      break;
+    }
+    case 'capture': {
+      const result = engine.capture(intent.unitId!);
       if (result.ok) {
         store.map?.tiles.set(engine.tiles);
         store.syncFromEngine(result.events);
@@ -1230,6 +1238,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       if (data) unitDataByType[type] = data;
     });
     const snapshot = wireToSnapshot(record.snapshot);
+    // Saves written before snapshots carried `rules`: rebuild the caps from
+    // the recorded setup so a custom maxUnits is not silently lost.
+    if (!snapshot.rules) {
+      snapshot.rules = {
+        money: record.setup.money,
+        maxUnits: record.setup.maxUnits,
+        graveTurns: record.setup.graveLife,
+        maxGraves: DEFAULT_RULES.maxGraves,
+        maxUnitLevel: record.setup.maxUnitLevel,
+        seed: 1,
+      };
+    }
     const engine = GameEngine.fromSnapshot(
       { ...snapshot, kingKills: snapshot.kingKills ?? Array.from({ length: 6 }, () => 0), victory: snapshot.victory ?? null },
       { tileset: assets.tileset, unitDataByType },

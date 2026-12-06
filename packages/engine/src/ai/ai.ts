@@ -3,7 +3,7 @@ import { ABILITY, type EngineUnit, type GameEngine } from '../core/game';
 import type { Rng } from '../core/rng';
 
 export interface AiIntent {
-  kind: 'move' | 'attack' | 'siege' | 'buy' | 'wait' | 'raiseSkeleton';
+  kind: 'move' | 'attack' | 'siege' | 'capture' | 'buy' | 'wait' | 'raiseSkeleton';
   unitId?: number;
   x?: number;
   y?: number;
@@ -59,6 +59,21 @@ function collectGoals(engine: GameEngine, faction: number): Goal[] {
     if (unit.faction !== faction && unit.type === KING) goals.push({ x: unit.x, y: unit.y, weight: 150 });
   }
   return goals;
+}
+
+/**
+ * AI pathing guard: never park a unit on a building it cannot occupy. A
+ * soldier sitting on an enemy castle blocks the king that could take it and
+ * can deadlock the match, since the castle keeps its owner (and its income)
+ * until a king captures it.
+ */
+function canOccupyTile(engine: GameEngine, unit: EngineUnit, x: number, y: number): boolean {
+  const tile = engine.tiles[y * engine.width + x];
+  const type = engine.getTileType(tile);
+  if (type !== 8 && type !== 9) return true;
+  if (getBuildingOwner(tile) === unit.faction + 1) return true;
+  if (type === 9) return engine.hasAbility(unit.type, ABILITY.KING);
+  return engine.hasAbility(unit.type, ABILITY.CAPTURE_VILLAGE);
 }
 
 function scorePosition(engine: GameEngine, unit: EngineUnit, x: number, y: number, goals: Goal[]): number {
@@ -166,6 +181,22 @@ function pickPurchaseCastle(engine: GameEngine, faction: number, castles: Array<
   return castles[0];
 }
 
+/** Try the original 'occupy' action and return the matching intent. */
+function planCapture(engine: GameEngine, unit: EngineUnit): AiIntent | null {
+  const result = engine.capture(unit.id);
+  return result.ok ? { kind: 'capture', unitId: unit.id } : null;
+}
+
+/** Catapult: raze the first enemy village in range (only before moving). */
+function planSiege(engine: GameEngine, unit: EngineUnit): AiIntent | null {
+  const targets = engine.getSiegeTargets(unit.id);
+  for (const target of targets) {
+    const result = engine.siege(unit.id, target.x, target.y);
+    if (result.ok) return { kind: 'siege', unitId: unit.id, x: target.x, y: target.y };
+  }
+  return null;
+}
+
 function planUnitAction(engine: GameEngine, unit: EngineUnit, faction: number): AiIntent[] | null {
   // Crystals never fight: just hold position.
   if (unit.type === 11) {
@@ -182,6 +213,15 @@ function planUnitAction(engine: GameEngine, unit: EngineUnit, faction: number): 
     }
   }
 
+  // Original 'occupy': capture takes priority over fighting — it is the whole
+  // point of soldiers (villages) and kings (castles).
+  const captureNow = planCapture(engine, unit);
+  if (captureNow) return [captureNow];
+
+  // Catapults are siege engines: raze an enemy village instead of idling.
+  const siegeNow = planSiege(engine, unit);
+  if (siegeNow) return [siegeNow];
+
   const immobileFire = engine.hasAbility(unit.type, ABILITY.STATIONARY);
   const goals = collectGoals(engine, faction);
   const reach = engine.computeReachable(unit.id);
@@ -189,7 +229,7 @@ function planUnitAction(engine: GameEngine, unit: EngineUnit, faction: number): 
   const candidates: Array<{ x: number; y: number }> = [{ x: unit.x, y: unit.y }];
   for (let x = 0; x < engine.width; x += 1) {
     for (let y = 0; y < engine.height; y += 1) {
-      if (reach.reachable[x]?.[y] && !engine.unitAt(x, y, unit.id)) candidates.push({ x, y });
+      if (reach.reachable[x]?.[y] && !engine.unitAt(x, y, unit.id) && canOccupyTile(engine, unit, x, y)) candidates.push({ x, y });
     }
   }
 
@@ -228,6 +268,12 @@ function planUnitAction(engine: GameEngine, unit: EngineUnit, faction: number): 
     const result = engine.moveUnit(unit.id, bestMove.x, bestMove.y);
     if (result.ok) intents.push({ kind: 'move', unitId: unit.id, x: bestMove.x, y: bestMove.y });
     else bestAttack = null;
+  }
+
+  // Moved onto a capturable building: occupy instead of attacking.
+  if (intents.length > 0) {
+    const captureAfterMove = planCapture(engine, unit);
+    if (captureAfterMove) return [...intents, captureAfterMove];
   }
 
   if (bestAttack !== null) {

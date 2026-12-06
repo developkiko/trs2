@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine, planAiTurn, Rng, type AiStep } from '../src';
-import { makeEngine, makeMap, T, castleOf } from './fixtures';
+import { makeEngine, makeMap, T, castleOf, villageOf } from './fixtures';
 
 function applySteps(engine: GameEngine, steps: AiStep[]): void {
   for (const step of steps) {
@@ -23,6 +23,9 @@ function applySteps(engine: GameEngine, steps: AiStep[]): void {
           break;
         case 'siege':
           engine.siege(intent.unitId!, intent.x!, intent.y!);
+          break;
+        case 'capture':
+          engine.capture(intent.unitId!);
           break;
         default:
           break;
@@ -146,5 +149,33 @@ describe('AI', () => {
     expect(clone.units.map((unit) => unit.id)).toEqual(engine.units.map((unit) => unit.id));
     clone.units[0].hp = 1;
     expect(engine.units[0].hp).toBe(100);
+  });
+
+  it('occupies an enemy village with a soldier (explicit OCCUPY intent)', () => {
+    const engine = makeEngine(makeMap(9, 9, {
+      tiles: [[4, 4, villageOf(1)]],
+      units: [
+        { type: T.SOLDIER, faction: 0, x: 4, y: 4 },
+        { type: T.KING, faction: 1, x: 8, y: 8 },
+      ],
+    }), { money: 0 });
+    const steps = planAiTurn(engine, 0, new Rng(7));
+    expect(steps.flat().some((intent) => intent.kind === 'capture')).toBe(true);
+    applySteps(engine, steps);
+    expect(engine.tiles[4 * 9 + 4]).toBe(villageOf(0));
+  });
+
+  it('sieges an enemy village with a catapult instead of idling', () => {
+    const engine = makeEngine(makeMap(13, 13, {
+      tiles: [[8, 5, villageOf(1)]],
+      units: [
+        { type: T.CATAPULT, faction: 0, x: 5, y: 5 },
+        { type: T.KING, faction: 1, x: 1, y: 1 },
+      ],
+    }), { money: 0 });
+    const steps = planAiTurn(engine, 0, new Rng(7));
+    expect(steps.flat().some((intent) => intent.kind === 'siege')).toBe(true);
+    applySteps(engine, steps);
+    expect(engine.tiles[5 * 13 + 8]).toBe(36);
   });
 });

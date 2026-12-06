@@ -87,7 +87,7 @@ export default function ActionPanel({ rendererRef }: Props) {
   const gold = engine.gold[faction];
   const income = engine.getIncome(faction);
   const units = engine.countUnits(faction);
-  const maxUnits = useGameStore.getState().setup?.maxUnits ?? 50;
+  const maxUnits = engine.rules.maxUnits;
   const ru = lang === 'ru';
 
   const tile = tileUnderCursor ? map.tiles[tileUnderCursor.y * map.width + tileUnderCursor.x] ?? 0 : 0;

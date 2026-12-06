@@ -130,7 +130,7 @@ describe('actions', () => {
     expect(soldier.finished).toBe(true);
   });
 
-  it('auto-capture at end of turn for units standing on capturable buildings', () => {
+  it('end of turn does not auto-capture: occupy is an explicit action', () => {
     const engine = makeEngine(makeMap(11, 11, {
       tiles: [[2, 2, TILE.VILLAGE_NEUTRAL]],
       units: [
@@ -139,8 +139,8 @@ describe('actions', () => {
       ],
     }));
     const result = engine.endTurn();
-    expect(result.events.some((event) => event.type === 'captured')).toBe(true);
-    expect(engine.tiles[2 * 11 + 2]).toBe(villageOf(0));
+    expect(result.events.some((event) => event.type === 'captured')).toBe(false);
+    expect(engine.tiles[2 * 11 + 2]).toBe(TILE.VILLAGE_NEUTRAL);
   });
 
   it('siege: catapult razes an enemy village to a neutral ruin and finishes', () => {
@@ -170,6 +170,32 @@ describe('actions', () => {
     const catapult = engine.units.find((unit) => unit.type === T.CATAPULT)!;
     expect(engine.siege(catapult.id, 8, 5).ok).toBe(false);       // own village
     expect(engine.canSiegeTile(catapult.id, 5, 8)).toBe(false);   // castles are never siegeable
+  });
+
+  it('siege: catapult cannot fire after moving (move or attack, not both)', () => {
+    const engine = makeEngine(makeMap(13, 13, {
+      tiles: [[8, 5, villageOf(1)]],
+      units: [
+        { type: T.CATAPULT, faction: 0, x: 5, y: 5 },
+        { type: T.KING, faction: 1, x: 1, y: 1 },
+      ],
+    }));
+    const catapult = engine.units.find((unit) => unit.type === T.CATAPULT)!;
+    expect(engine.moveUnit(catapult.id, 6, 5).ok).toBe(true);
+    expect(engine.getSiegeTargets(catapult.id)).toEqual([]);
+    expect(engine.canSiegeTile(catapult.id, 8, 5)).toBe(false);
+    expect(engine.siege(catapult.id, 8, 5).ok).toBe(false);
+  });
+
+  it('snapshot: keeps configurable rules across save/load and DO restores', () => {
+    const engine = makeEngine(makeMap(11, 11, {
+      tiles: [[5, 5, castleOf(0)]],
+      units: [{ type: T.KING, faction: 0, x: 5, y: 5 }],
+    }), { maxUnits: 3 });
+    const snapshot = engine.getState();
+    const restored = makeEngine(makeMap(11, 11, { tiles: [[5, 5, castleOf(0)]], units: [] }));
+    restored.restoreSnapshot(snapshot);
+    expect(restored.rules.maxUnits).toBe(3);
   });
 
   it('raise: wizard summons a finished skeleton from an adjacent grave', () => {

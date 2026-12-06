@@ -37,6 +37,15 @@ export const wireSnapshotSchema = z.object({
   winnerFactions: z.array(z.number().int()),
   rngState: z.number().int(),
   nextUnitId: z.number().int(),
+  /** Match rules; absent in snapshots produced before this field existed. */
+  rules: z.object({
+    money: z.number(),
+    maxUnits: z.number().int(),
+    graveTurns: z.number().int(),
+    maxGraves: z.number().int(),
+    maxUnitLevel: z.number().int(),
+    seed: z.number().int(),
+  }).optional(),
 });
 
 export type WireSnapshot = z.infer<typeof wireSnapshotSchema>;
@@ -160,6 +169,7 @@ export function snapshotToWire(snapshot: {
   winnerFactions: number[];
   rngState: number;
   nextUnitId: number;
+  rules?: { money: number; maxUnits: number; graveTurns: number; maxGraves: number; maxUnitLevel: number; seed: number };
 }): WireSnapshot {
   let binary = '';
   const chunk = 0x8000;
@@ -186,6 +196,7 @@ export function snapshotToWire(snapshot: {
     winnerFactions: snapshot.winnerFactions,
     rngState: snapshot.rngState,
     nextUnitId: snapshot.nextUnitId,
+    rules: snapshot.rules,
   };
 }
 
@@ -208,6 +219,7 @@ export function wireToSnapshot(wire: WireSnapshot): {
   winnerFactions: number[];
   rngState: number;
   nextUnitId: number;
+  rules?: WireSnapshot['rules'];
 } {
   const binary = atob(wire.tilesB64);
   const bytes = new Uint8Array(binary.length);

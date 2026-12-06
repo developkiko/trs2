@@ -10,6 +10,7 @@ import {
   type EngineSetup,
   type EngineUnit,
   type GameEvent,
+  type GameRules,
   type Grave,
   type PlayerSetup,
   type PublicState,
@@ -36,6 +37,10 @@ export const ABILITY = {
 } as const;
 
 const NEIGHBORS: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** Castle spawn ring: orthogonal cells first, then diagonals (deterministic). */
+const ADJACENT_8: ReadonlyArray<readonly [number, number]> = [
+  [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1],
+];
 
 export type { EngineUnit } from './types';
 
@@ -59,7 +64,8 @@ export class GameEngine {
 
   private readonly tileset: EngineOptions['tileset'];
   private readonly unitDataByType: Record<number, UnitData>;
-  private readonly rules: Required<Omit<EngineSetup, 'players' | 'rawFactionMap' | 'closedRawFactions' | 'victory'>>;
+  /** Resolved match rules (public: HUD and AI read the configured caps). */
+  rules: GameRules;
   private readonly rng: Rng;
   private nextUnitId = 1;
 
@@ -142,6 +148,7 @@ export class GameEngine {
       winnerFactions: [...this.winnerFactions],
       rngState: this.rng.getState(),
       nextUnitId: this.nextUnitId,
+      rules: { ...this.rules },
     };
   }
 
@@ -169,6 +176,9 @@ export class GameEngine {
     this.width = snapshot.width;
     this.height = snapshot.height;
     this.tiles = new Uint8Array(snapshot.tiles);
+    // Configurable caps must survive save/load and online DO restores; older
+    // snapshots have no `rules`, so keep the current (constructor) values.
+    if (snapshot.rules) this.rules = { ...this.rules, ...snapshot.rules };
     this.units = snapshot.units.map((unit) => ({ ...unit }));
     this.graves = snapshot.graves.map((grave) => ({ ...grave }));
     this.gold = [...snapshot.gold];
@@ -265,6 +275,9 @@ export class GameEngine {
   getAttackTargets(unitId: number, fromX?: number, fromY?: number): EngineUnit[] {
     const attacker = this.getUnit(unitId);
     if (!attacker) return [];
+    // Catapult: move or attack, never both. Only enforced at the unit's real
+    // position; a hypothetical (fromX, fromY) is a pre-move simulation.
+    if (fromX === undefined && fromY === undefined && attacker.moved && this.hasAbility(attacker.type, ABILITY.STATIONARY)) return [];
     const data = this.getUnitData(attacker.type);
     const min = data?.minAttackRange ?? 1;
     const max = data?.maxAttackRange ?? 1;
@@ -317,6 +330,7 @@ export class GameEngine {
   getSiegeTargets(unitId: number): Array<{ x: number; y: number }> {
     const unit = this.getUnit(unitId);
     if (!unit || unit.type !== UNIT_TYPE.CATAPULT) return [];
+    if (unit.moved && this.hasAbility(unit.type, ABILITY.STATIONARY)) return [];
     const data = this.getUnitData(unit.type);
     const min = data?.minAttackRange ?? 1;
     const max = data?.maxAttackRange ?? 1;
@@ -338,6 +352,7 @@ export class GameEngine {
   canSiegeTile(unitId: number, x: number, y: number): boolean {
     const unit = this.getUnit(unitId);
     if (!unit || unit.type !== UNIT_TYPE.CATAPULT) return false;
+    if (unit.moved && this.hasAbility(unit.type, ABILITY.STATIONARY)) return false;
     const data = this.getUnitData(unit.type);
     const distance = Math.abs(unit.x - x) + Math.abs(unit.y - y);
     const min = data?.minAttackRange ?? 1;
@@ -363,7 +378,7 @@ export class GameEngine {
     return this.units.filter((unit) => unit.faction === faction && unit.type !== UNIT_TYPE.SKELETON && unit.type !== UNIT_TYPE.CRYSTALL).length;
   }
 
-  /** Whether the faction could still buy at least one unit (auto-turn-end check). */
+  /** Whether the faction could still buy at least one unit (purchase UI/AI helper). */
   canBuyAny(faction: number): boolean {
     if (this.status !== 'running') return false;
     let castle: { x: number; y: number } | null = null;
@@ -382,7 +397,7 @@ export class GameEngine {
       if (type === UNIT_TYPE.KING && this.getUnitCost(type, faction) >= 1000) continue;
       if (type !== UNIT_TYPE.KING && this.countUnits(faction) >= this.rules.maxUnits) continue;
       if (this.gold[faction] < this.getUnitCost(type, faction)) continue;
-      if (this.findBuyPlacement(type, castle.x, castle.y)) return true;
+      if (this.findBuyPlacement(type, castle.x, castle.y, faction)) return true;
     }
     return false;
   }
@@ -496,6 +511,7 @@ export class GameEngine {
     if (this.status === 'finished') return this.fail('match is finished');
     if (unit.faction !== this.currentFaction) return this.fail('not this player turn');
     if (unit.finished) return this.fail('unit already finished');
+    if (unit.moved && this.hasAbility(unit.type, ABILITY.STATIONARY)) return this.fail('cannot attack after moving');
     if (!this.canSiegeTile(unitId, x, y)) return this.fail('cannot siege this tile');
     const index = y * this.width + x;
     const fromTile = this.tiles[index];
@@ -518,7 +534,7 @@ export class GameEngine {
     if (type !== UNIT_TYPE.KING && this.countUnits(faction) >= this.rules.maxUnits) return this.fail('unit cap reached');
     const tile = this.tiles[castleY * this.width + castleX] ?? 0;
     if (this.getTileType(tile) !== 9 || getBuildingOwner(tile) !== faction + 1) return this.fail('not an owned castle');
-    const placement = this.findBuyPlacement(type, castleX, castleY);
+    const placement = this.findBuyPlacement(type, castleX, castleY, faction);
     if (!placement) return this.fail('no free tile around castle');
 
     this.gold[faction] -= cost;
@@ -590,7 +606,6 @@ export class GameEngine {
   endTurn(): EngineResult {
     const events: GameEvent[] = [];
     if (this.status === 'finished') return this.fail('match is finished');
-    this.autoCaptureBuildings(this.currentFaction, events);
 
     const decayed = this.graves
       .map((grave) => ({ ...grave, turnsLeft: grave.turnsLeft - 1 }))
@@ -820,22 +835,6 @@ export class GameEngine {
     if (buffed.length > 0) events.push({ type: 'holyBuffed', unitIds: buffed, byUnitId: unit.id });
   }
 
-  private autoCaptureBuildings(faction: number, events: GameEvent[]): void {
-    for (const unit of [...this.units]) {
-      if (unit.faction !== faction) continue;
-      const index = unit.y * this.width + unit.x;
-      const tile = this.tiles[index];
-      const type = this.getTileType(tile);
-      if (type === 9 && !this.hasAbility(unit.type, ABILITY.KING)) continue;
-      if (type === 8 && !this.hasAbility(unit.type, ABILITY.CAPTURE_VILLAGE)) continue;
-      if (type !== 8 && type !== 9) continue;
-      if (getBuildingOwner(tile) === faction + 1) continue;
-      const toTile = this.setBuildingOwner(tile, faction);
-      this.tiles[index] = toTile;
-      events.push({ type: 'captured', x: unit.x, y: unit.y, fromTile: tile, toTile, faction, unitId: unit.id });
-    }
-  }
-
   private advancePlayer(): boolean {
     const startIndex = this.turnOrder.indexOf(this.currentFaction);
     for (let step = 1; step <= this.turnOrder.length; step += 1) {
@@ -885,25 +884,19 @@ export class GameEngine {
     }
   }
 
-  private findBuyPlacement(type: number, castleX: number, castleY: number): { x: number; y: number } | null {
-    const probe: EngineUnit = { id: -1, type, faction: this.currentFaction, x: castleX, y: castleY, hp: 100, maxHp: 100, level: 1, exp: 0, attackBonus: 0, defenceBonus: 0, poisonTurns: 0, buffTurns: 0, finished: false, moved: false };
+  private findBuyPlacement(type: number, castleX: number, castleY: number, faction = this.currentFaction): { x: number; y: number } | null {
+    const probe: EngineUnit = { id: -1, type, faction, x: castleX, y: castleY, hp: 100, maxHp: 100, level: 1, exp: 0, attackBonus: 0, defenceBonus: 0, poisonTurns: 0, buffTurns: 0, finished: false, moved: false };
     const ctx = this.movementContext(probe);
-    if (!this.unitAt(castleX, castleY)) return { x: castleX, y: castleY };
-    const seen = new Set<number>([castleY * this.width + castleX]);
-    const queue: Array<{ x: number; y: number }> = [{ x: castleX, y: castleY }];
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      for (const [dx, dy] of NEIGHBORS) {
-        const nx = current.x + dx;
-        const ny = current.y + dy;
-        if (nx < 0 || ny < 0 || nx >= this.width || ny >= this.height) continue;
-        const key = ny * this.width + nx;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        if (!Number.isFinite(getMoveCost(ctx, this.tiles[key]))) continue;
-        if (!this.unitAt(nx, ny)) return { x: nx, y: ny };
-        queue.push({ x: nx, y: ny });
-      }
+    const fits = (x: number, y: number): boolean => {
+      if (x < 0 || y < 0 || x >= this.width || y >= this.height) return false;
+      if (this.unitAt(x, y)) return false;
+      return Number.isFinite(getMoveCost(ctx, this.tiles[y * this.width + x]));
+    };
+    // Original spawn: the castle tile, or the first free adjacent cell. No
+    // pathfinding — a unit must never appear behind a wall of enemies.
+    if (fits(castleX, castleY)) return { x: castleX, y: castleY };
+    for (const [dx, dy] of ADJACENT_8) {
+      if (fits(castleX + dx, castleY + dy)) return { x: castleX + dx, y: castleY + dy };
     }
     return null;
   }
@@ -921,7 +914,7 @@ export class GameEngine {
           teamKills.set(team, (teamKills.get(team) ?? 0) + (this.kingKills[faction] ?? 0));
         }
         for (const [team, kills] of teamKills) {
-          if (kills >= need && team !== teamOf(-1)) {
+          if (kills >= need) {
             this.finishByTeam(team, events);
             return;
           }
